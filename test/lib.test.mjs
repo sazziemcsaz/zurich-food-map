@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, chf, layoutPins, walk, walkText } from '../site/lib.js';
+import { arrange, byPriority, chf, chooseSides, labelBox, shortName, visibleLabels, walk, walkText, worldPixel } from '../site/lib.js';
 
 const here = { lat: 47.37, lng: 8.53 };
 const at = (name, north, score, categories = ['Ramen']) => ({ name, categories, lat: north === null ? null : 47.37 + north, lng: 8.53, score: score && { ours: score } });
@@ -30,36 +30,32 @@ test('a place with two categories shows under both', () => {
 
 test('prices', () => { assert.equal(chf(28), 'CHF 28'); assert.equal(chf(14.5), 'CHF 14.50'); });
 
-const boxOf = (p, o, h = 44) => ({ x: p.x + o.dx - p.w / 2, y: p.y + o.dy - h / 2 });
+const size = { w: 110, h: 24 };
+const crowd = [[200, 200], [212, 206], [190, 214], [320, 200], [205, 330]].map(([x, y]) => ({ x, y, ...size }));
 
-test('ten pins on almost the same spot do not cover each other', () => {
-  const points = Array.from({ length: 10 }, (_, i) => ({ x: 200 + i * 6, y: 200 + (i % 3) * 5, w: 120 }));
-  const boxes = layoutPins(points).map((o, i) => boxOf(points[i], o));
-  for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) {
-    const [a, b] = [boxes[i], boxes[j]];
-    assert.ok(Math.abs(a.x - b.x) >= 120 || Math.abs(a.y - b.y) >= 44, `pins ${i} and ${j} overlap`);
+test('shown labels never cover each other or another dot', () => {
+  const sides = chooseSides(crowd);
+  for (const zoom of [0.5, 1, 2, 4, 8]) {
+    const points = crowd.map((p, i) => ({ ...p, x: p.x * zoom, y: p.y * zoom, side: sides[i] }));
+    const boxes = points.map((p) => labelBox(p, p.side)).filter((_, i) => visibleLabels(points)[i]);
+    for (const a of boxes) for (const b of boxes) {
+      if (a !== b) assert.ok(a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h);
+    }
   }
 });
 
-test('the first layout stays inside the visible map when there is room', () => {
-  const view = { x: 0, y: 0, w: 390, h: 340 };
-  const points = [[5, 170], [385, 170], [195, 5], [195, 335], [190, 170], [200, 172]].map(([x, y]) => ({ x, y, w: 120 }));
-  layoutPins(points, { view }).forEach((o, i) => {
-    const b = boxOf(points[i], o);
-    assert.ok(b.x >= 0 && b.x + 120 <= 390 && b.y >= 0 && b.y + 44 <= 340, JSON.stringify(b));
-  });
+test('every label appears once you zoom in far enough', () => {
+  const sides = chooseSides(crowd);
+  assert.ok(visibleLabels(crowd.map((p, i) => ({ ...p, x: p.x * 16, y: p.y * 16, side: sides[i] }))).every(Boolean));
 });
 
-test('labels that still fit stay exactly where they were', () => {
-  const points = [[100, 100], [400, 120], [250, 400]].map(([x, y]) => ({ x, y, w: 120 }));
-  const first = layoutPins(points);
-  const zoomedIn = points.map((p, i) => ({ ...p, x: p.x * 2, y: p.y * 2, keep: first[i] }));
-  assert.deepEqual(layoutPins(zoomedIn), first);
+test('our own scores get a label first, then the best score', () => {
+  const p = (id, ours, proposed) => ({ id, name: id, score: ours && { ours, proposed } });
+  assert.deepEqual([p('new', null), p('good', 4.7, true), p('mine', 4.2, false)].sort(byPriority).map((x) => x.id), ['mine', 'good', 'new']);
 });
 
-test('a label that has to move stays on the same side of its point', () => {
-  const points = [{ x: 300, y: 300, w: 120, keep: { dx: 0, dy: -190 } }, { x: 380, y: 310, w: 120, keep: { dx: 0, dy: -34 } }];
-  const [moved, still] = layoutPins(points);
-  assert.ok(moved.dy < 0 && moved.dy > -190, JSON.stringify(moved));
-  assert.deepEqual(still, { dx: 0, dy: -34 });
+test('short names and map positions', () => {
+  assert.equal(shortName('mit&ohne (Lochergut)'), 'mit&ohne');
+  assert.equal(shortName('Riki Ramen Bā'), 'Riki Ramen Bā');
+  assert.deepEqual(worldPixel({ lat: 0, lng: 0 }, 0), { x: 128, y: 128 });
 });

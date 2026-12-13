@@ -23,63 +23,54 @@ export function arrange(places, category, here) {
     .sort((a, b) => (a.walk?.metres ?? Infinity) - (b.walk?.metres ?? Infinity) || (b.score?.ours ?? -1) - (a.score?.ours ?? -1) || a.name.localeCompare(b.name));
 }
 
-/**
- * Finds a free spot for each pin label close to its point, so neighbours stay readable.
- * points: [{x, y, w, keep}] in pixels. keep: the label's last offset from its point, {dx, dy}.
- * view: the visible map area {x, y, w, h}. Only used for the first layout.
- * Returns each label's centre as an offset from its point, so panning never changes it.
- */
-export function layoutPins(points, { view = null, h = 44, gap = 4, far = 110 } = {}) {
-  const box = (p, { dx, dy }, w = p.w) => ({ x: p.x + dx - w / 2, y: p.y + dy - h / 2, w, h });
-  const offset = (p, b) => ({ dx: b.x + b.w / 2 - p.x, dy: b.y + h / 2 - p.y });
-  const hits = (a, b) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
-  const inside = (b) => !view || (b.x >= view.x + gap && b.y >= view.y + gap && b.x + b.w <= view.x + view.w - gap && b.y + b.h <= view.y + view.h - gap);
-  const cost = (b, p) => Math.hypot(b.x + b.w / 2 - p.x, b.y + h / 2 - p.y);
-  const dots = points.map((p) => ({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }));
-  const clear = (b, i) => !dots.some((d, j) => j !== i && hits(b, d));
-  const boxes = points.map(() => null);
-  const free = (b) => !boxes.some((o) => o && hits(b, o));
+/** "mit&ohne (Lochergut)" becomes "mit&ohne" on the map, where the place itself shows the branch. */
+export const shortName = (name) => name.replace(/\s*\([^()]*\)$/, '');
 
-  // First, every label that can stay where it was stays. Only very long lines are given up.
-  points.forEach((p, i) => {
-    if (!p.keep || Math.hypot(p.keep.dx, p.keep.dy) > far) return;
-    const b = box(p, p.keep);
-    if (free(b) && clear(b, i)) boxes[i] = b;
+/** Who gets a label first when space is tight: our own scores, then the best score, then the name. */
+export const byPriority = (a, b) => (b.score ? !b.score.proposed : 0) - (a.score ? !a.score.proposed : 0)
+  || (b.score?.ours ?? -1) - (a.score?.ours ?? -1) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+/** Position in pixels on Google's world map at a zoom level. */
+export function worldPixel({ lat, lng }, zoom) {
+  const size = 256 * 2 ** zoom;
+  const sin = Math.sin(lat * Math.PI / 180);
+  return { x: (lng + 180) / 360 * size, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size };
+}
+
+const DOT = 7; // half the size of a dot, with a little air
+const GAP = 3;
+const overlap = (a, b) => a.x < b.x + b.w + GAP && b.x < a.x + a.w + GAP && a.y < b.y + b.h + GAP && b.y < a.y + a.h + GAP;
+const dotBox = (p) => ({ x: p.x - DOT, y: p.y - DOT, w: 2 * DOT, h: 2 * DOT });
+
+/** The label's box on one side of its dot. p: {x, y, w, h}. Must match .pin-label in styles.css. */
+export function labelBox(p, side) {
+  const { x, y, w, h } = p;
+  return {
+    right: { x: x + DOT + 2, y: y - h / 2, w, h },
+    left: { x: x - DOT - 2 - w, y: y - h / 2, w, h },
+    above: { x: x - w / 2, y: y - DOT - 2 - h, w, h },
+    below: { x: x - w / 2, y: y + DOT + 2, w, h },
+  }[side];
+}
+
+/** Picks one side per place, once. It never changes afterwards, so labels cannot move. */
+export function chooseSides(points) {
+  const taken = points.map(dotBox);
+  return points.map((p, i) => {
+    const clashes = (side) => taken.filter((b, j) => j !== i && overlap(labelBox(p, side), b)).length;
+    const side = ['right', 'left', 'above', 'below'].reduce((best, s) => (clashes(s) < clashes(best) ? s : best));
+    taken.push(labelBox(p, side));
+    return side;
   });
-  const kept = boxes.map(Boolean);
+}
 
-  // Then the others take the nearest free spot.
-  points.forEach((p, i) => {
-    if (boxes[i]) return;
-    const spots = [];
-    for (let ring = 0; ring < 6; ring++) {
-      const dy = 12 + ring * (h + gap) + h / 2;
-      for (const dx of [0, -0.3, 0.3, -0.6, 0.6, -1.1, 1.1]) {
-        spots.push(box(p, { dx: dx * p.w, dy: -dy }), box(p, { dx: dx * p.w, dy }));
-      }
-    }
-    // A label that has to move prefers a spot near its old one, so it does not flip to the other side.
-    const jump = (b) => { const o = offset(p, b); return p.keep ? Math.hypot(o.dx - p.keep.dx, o.dy - p.keep.dy) : 0; };
-    const flips = (b) => (p.keep && offset(p, b).dy * p.keep.dy < 0 ? 80 : 0);
-    const rating = new Map(spots.map((b) => [b, cost(b, p) + 0.5 * jump(b) + flips(b)]));
-    spots.sort((a, b) => rating.get(a) - rating.get(b));
-    const open = spots.filter(free);
-    // Best: fully visible and covering no other pin's point. Then relax one wish at a time.
-    boxes[i] = open.find((b) => inside(b) && clear(b, i)) ?? open.find(inside) ?? open.find((b) => clear(b, i)) ?? open[0] ?? spots[0];
+/** Which labels have room right now. points: [{x, y, w, h, side}], most important first. */
+export function visibleLabels(points) {
+  const shown = [];
+  return points.map((p, i) => {
+    const box = labelBox(p, p.side);
+    const room = !shown.some((b) => overlap(box, b)) && !points.some((o, j) => j !== i && overlap(box, dotBox(o)));
+    if (room) shown.push(box);
+    return room;
   });
-
-  // Newly placed labels trade places when that shortens their lines. Shorter lines stop crossing.
-  for (let pass = 0; pass < 4; pass++) {
-    let changed = false;
-    for (let i = 0; i < boxes.length; i++) for (let j = 0; j < i; j++) {
-      if (kept[i] || kept[j]) continue;
-      const at = (from, w) => ({ x: from.x + from.w / 2 - w / 2, y: from.y, w, h });
-      const [a, b] = [at(boxes[j], points[i].w), at(boxes[i], points[j].w)];
-      const shorter = cost(a, points[i]) + cost(b, points[j]) < cost(boxes[i], points[i]) + cost(boxes[j], points[j]) - 1;
-      const fits = !hits(a, b) && inside(a) && inside(b) && boxes.every((o, k) => k === i || k === j || (!hits(a, o) && !hits(b, o)));
-      if (shorter && fits) { boxes[i] = a; boxes[j] = b; changed = true; }
-    }
-    if (!changed) break;
-  }
-  return points.map((p, i) => offset(p, boxes[i]));
 }

@@ -49,18 +49,23 @@ h1:focus { outline: none; }
 .tabs a { flex: 1; height: 48px; display: grid; place-content: center; text-decoration: none; font-weight: 600; border-top: 3px solid var(--line); color: var(--muted); }
 .tabs a[aria-current] { border-color: var(--pink); color: var(--cream); }
 
-/* Pins */
-.pin-dot, .pin, .me { position: absolute; }
-.pin-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.pin-lines line { stroke: var(--cream); stroke-width: 1.5; }
-.pin-dot { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--cream); pointer-events: none; }
-.pin { transform: translate(-50%, -50%); display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 10px; border-radius: 2px; background: var(--cream); color: var(--bg);
-  font: 15px/1 var(--sans); white-space: nowrap; text-decoration: none; box-shadow: 0 0 0 1px var(--bg); }
-.pin.ours { background: var(--pink); }
-.pin strong { font-weight: 800; white-space: pre; }
-.compact .pin { height: 36px; padding: 0 7px; gap: 5px; font-size: 14px; }
-.compact .unit { display: none; }
-.pin .proposed { padding: 3px 4px; }
+/* Pins: a zero-size link on the exact spot. The dot and label hang off it, so they cannot drift. */
+.pin, .me { position: absolute; }
+.pin { width: 0; height: 0; text-decoration: none; color: var(--bg); }
+.pin-dot { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--cream); box-shadow: 0 0 0 2px var(--bg); }
+.pin-dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; } /* bigger touch area */
+.pin-label { position: absolute; display: flex; gap: 5px; align-items: center; height: 24px; padding: 0 6px; border-radius: 2px; background: var(--cream);
+  font: 600 12px/1 var(--sans); white-space: nowrap; box-shadow: 0 0 0 1px var(--bg); }
+.pin-label::after { content: ''; position: absolute; inset: -6px 0; }
+.pin-score { font-weight: 800; }
+.pin-score.proposed { padding: 2px 3px; font-weight: 600; }
+.pin.ours .pin-dot, .pin.ours .pin-label { background: var(--pink); }
+.pin.right .pin-label { left: 9px; top: -12px; }
+.pin.left .pin-label { right: 9px; top: -12px; }
+.pin.above .pin-label { bottom: 9px; left: 0; transform: translateX(-50%); }
+.pin.below .pin-label { top: 9px; left: 0; transform: translateX(-50%); }
+.pin.quiet .pin-label { visibility: hidden; }
+.pin.quiet:is(:hover, :focus-visible) .pin-label { visibility: visible; }
 .pin:hover, .pin:focus-visible { z-index: 5; }
 .me { width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: #2F6BFF; border: 3px solid #FFF; pointer-events: none; }
 

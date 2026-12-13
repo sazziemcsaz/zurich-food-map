@@ -49,7 +49,7 @@ function renderPlaces() {
   const shown = arrange(state.places, state.category, state.here);
   $('title').textContent = state.here ? (state.view === 'map' ? 'Near you' : 'Nearest first') : (state.view === 'map' ? 'Zürich' : 'Best first');
   $('list').replaceChildren(...(shown.length ? shown.map(listRow) : [h('li', { class: 'meta' }, `No ${state.category.toLowerCase()} places yet.`)]));
-  $('legend').textContent = 'Price is the typical main in CHF. ~ or “unconfirmed”: from a delivery app or guide, not the restaurant. '
+  $('legend').textContent = 'Price is the typical main. Unconfirmed: from a delivery app or guide, not the restaurant. '
     + 'Dashed score: proposed by Claude. Solid score: given by us.'
     + (state.here ? ' Walking times are estimates.' : ' Tap Near me to sort by walking time.');
   state.map?.show(shown);
@@ -63,7 +63,7 @@ async function startMap() {
   if (key == null) return fail('The map is not set up yet. The list works.');
   window.gm_authFailure = () => fail('Google refused the map key. The list still works.');
   try {
-    const map = await createMap($('map'), key);
+    const map = await createMap($('map'), key, state.places);
     state.map = map;
     map.setHere(state.here);
     renderPlaces();
