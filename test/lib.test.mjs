@@ -38,3 +38,11 @@ test('ten pins on almost the same spot do not cover each other', () => {
     assert.ok(Math.abs(a.x - b.x) >= 120 || Math.abs(a.y - b.y) >= 44, `pins ${i} and ${j} overlap`);
   }
 });
+
+test('pins stay inside the visible map when there is room', () => {
+  const view = { x: 0, y: 0, w: 390, h: 340 };
+  const points = [[5, 170], [385, 170], [195, 5], [195, 335], [190, 170], [200, 172]].map(([x, y]) => ({ x, y, w: 120 }));
+  for (const b of layoutPins(points, view)) {
+    assert.ok(b.x >= 0 && b.x + 120 <= 390 && b.y >= 0 && b.y + 44 <= 340, JSON.stringify(b));
+  }
+});

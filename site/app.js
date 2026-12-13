@@ -49,7 +49,7 @@ function renderPlaces() {
   const shown = arrange(state.places, state.category, state.here);
   $('title').textContent = state.here ? (state.view === 'map' ? 'Near you' : 'Nearest first') : (state.view === 'map' ? 'Zürich' : 'Best first');
   $('list').replaceChildren(...(shown.length ? shown.map(listRow) : [h('li', { class: 'meta' }, `No ${state.category.toLowerCase()} places yet.`)]));
-  $('legend').textContent = 'Price is the typical main. ~ or “unconfirmed”: from a delivery app or guide, not the restaurant. '
+  $('legend').textContent = 'Price is the typical main in CHF. ~ or “unconfirmed”: from a delivery app or guide, not the restaurant. '
     + 'Dashed score: proposed by Claude. Solid score: given by us.'
     + (state.here ? ' Walking times are estimates.' : ' Tap Near me to sort by walking time.');
   state.map?.show(shown);

@@ -31,9 +31,10 @@ function pinElement(p) {
   const a = el('a', `pin${p.score && !p.score.proposed ? ' ours' : ''}`);
   a.href = `#/place/${p.id}`;
   a.draggable = false;
-  const price = p.price ? `${p.price.unconfirmed ? '~' : ''}${chf(p.price.chf)}` : 'CHF ?';
+  const price = el('strong');
+  price.append(p.price?.unconfirmed ? '~' : '', el('span', 'unit', 'CHF '), p.price ? chf(p.price.chf).slice(4) : '?');
   const score = p.score ? p.score.ours.toFixed(1) : p.visited ? '–' : 'new';
-  a.append(el('strong', '', price), el('span', p.score?.proposed ? 'proposed' : '', score));
+  a.append(price, el('span', p.score?.proposed ? 'proposed' : '', score));
   a.setAttribute('aria-label', [p.name,
     p.price && `${chf(p.price.chf)}${p.price.unconfirmed ? ', unconfirmed' : ''}`,
     p.score ? `${p.score.proposed ? 'proposed score' : 'rated'} ${score}` : p.visited ? 'no score' : 'not tried yet'].filter(Boolean).join(', '));
@@ -66,14 +67,22 @@ export async function createMap(node, key) {
     const projection = overlay.getProjection();
     if (!projection) return;
     const px = (spot) => projection.fromLatLngToDivPixel(new g.LatLng(spot.lat, spot.lng));
-    const points = pins.map((pin) => ({ ...xy(px(pin.place)), w: pin.label.offsetWidth }));
-    const spots = layoutPins(points);
+    // The visible area, in the same pixels as the pins.
+    const corner = projection.fromLatLngToDivPixel(projection.fromContainerPixelToLatLng(new g.Point(0, 0)));
+    const view = { ...xy(corner), w: node.clientWidth, h: node.clientHeight };
+    const at = pins.map((pin) => xy(px(pin.place)));
+    // Many pins on a small map: shorter labels without "CHF", so they still fit.
+    const visible = at.filter((p) => p.x > view.x && p.y > view.y && p.x < view.x + view.w && p.y < view.y + view.h).length;
+    layer.classList.toggle('compact', visible > 6 && view.w < 700);
+    const points = pins.map((pin, i) => ({ ...at[i], w: pin.label.offsetWidth }));
+    const height = pins[0]?.label.offsetHeight ?? 44;
+    const spots = layoutPins(points, view, height);
     lines.replaceChildren(...pins.map((pin, i) => {
       const { x, y } = points[i];
       place(pin.dot, x, y);
       place(pin.label, spots[i].x, spots[i].y);
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      const end = { x1: x, y1: y, x2: spots[i].x + points[i].w / 2, y2: spots[i].y + 22 };
+      const end = { x1: x, y1: y, x2: spots[i].x + points[i].w / 2, y2: spots[i].y + height / 2 };
       Object.entries(end).forEach(([k, v]) => line.setAttribute(k, v));
       return line;
     }));
@@ -81,6 +90,8 @@ export async function createMap(node, key) {
     if (here) { const p = px(here); place(me, p.x, p.y); }
   };
   overlay.setMap(map);
+  // Once the map stops moving, place the labels again for what is now visible.
+  map.addListener('idle', () => overlay.draw());
   const xy = (p) => ({ x: p.x, y: p.y });
   const place = (node, x, y) => { node.style.left = `${x}px`; node.style.top = `${y}px`; };
 

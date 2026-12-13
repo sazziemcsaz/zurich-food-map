@@ -57,7 +57,9 @@ h1:focus { outline: none; }
 .pin { display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 10px; border-radius: 2px; background: var(--cream); color: var(--bg);
   font: 15px/1 var(--sans); white-space: nowrap; text-decoration: none; box-shadow: 0 0 0 1px var(--bg); }
 .pin.ours { background: var(--pink); }
-.pin strong { font-weight: 800; }
+.pin strong { font-weight: 800; white-space: pre; }
+.compact .pin { height: 36px; padding: 0 7px; gap: 5px; font-size: 14px; }
+.compact .unit { display: none; }
 .pin .proposed { padding: 3px 4px; }
 .pin:hover, .pin:focus-visible { z-index: 5; }
 .me { width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: #2F6BFF; border: 3px solid #FFF; pointer-events: none; }
