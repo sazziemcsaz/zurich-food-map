@@ -128,7 +128,8 @@ function renderPlace(p) {
   $('place').replaceChildren(
     h('header', { class: 'card-top' },
       h('div', { class: 'card-nav' }, h('a', { class: 'back', href: `#/${state.view}` }, `Back to ${state.view}`),
-        isSignedIn() && h('a', { class: 'chip', href: `#/review/${p.id}` }, s && !s.proposed ? 'Edit review' : 'Add review')),
+        isSignedIn() ? h('a', { class: 'chip', href: `#/review/${p.id}` }, s && !s.proposed ? 'Edit review' : 'Add review')
+          : canSignIn && h('a', { class: 'back', href: `#/review/${p.id}` }, 'Sign in to review')),
       title,
       h('div', { class: 'meta' }, [p.address, p.categories.join(', '), p.occasion].filter(Boolean).join(' · ')),
       h('dl', { class: 'stats' },
@@ -170,7 +171,8 @@ function route() {
     $('place').hidden = false;
     document.title = 'Reviews · Zürich food map';
     if (page === 'review' && isSignedIn()) renderReview($('place'), p, onSaved);
-    else renderSignIn($('place'));
+    // Signing in from a place continues to its review form.
+    else renderSignIn($('place'), p, () => { if (p) route(); else location.hash = '#/list'; });
     return;
   }
   const wasOpen = !$('place').hidden;

@@ -36,7 +36,7 @@ const page = (root, back, title, ...content) => {
   heading.focus();
 };
 
-export function renderSignIn(root) {
+export function renderSignIn(root, place, onDone) {
   const error = h('p', { class: 'error', role: 'alert' });
   // The fixed username lets the phone's password manager save the code.
   const code = h('input', { id: 'code', type: 'password', autocomplete: 'current-password', autocapitalize: 'off', spellcheck: 'false', required: true });
@@ -51,13 +51,13 @@ export function renderSignIn(root) {
     try {
       await api('/me', null, code.value.trim());
       localStorage.setItem(KEY, code.value.trim());
-      location.hash = '#/list';
+      onDone();
     } catch (err) {
       error.textContent = err.status === 401 ? 'That code is not right. Check it and try again.' : err.message;
       button.disabled = false;
     }
   };
-  page(root, { href: '#/list', text: 'Back to list' }, 'Sign in', h('p', { class: 'meta' }, 'For Sarah and Choco, to add and change reviews.'), form);
+  page(root, place ? { href: `#/place/${place.id}`, text: `Back to ${place.name}` } : { href: '#/list', text: 'Back to list' }, 'Sign in', h('p', { class: 'meta' }, 'For Sarah and Choco, to add and change reviews.'), form);
 }
 
 /** "4,5" and "4.5" both work. Returns undefined when empty and NaN when it makes no sense. */
