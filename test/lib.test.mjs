@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+globalThis.window ??= {}; // review.js reads its settings from the page
+const { readScore } = await import('../site/review.js');
 import { arrange, byPriority, chf, chooseSides, labelBox, shortName, visibleLabels, walk, walkText, worldPixel } from '../site/lib.js';
 
 const here = { lat: 47.37, lng: 8.53 };
@@ -58,4 +60,9 @@ test('short names and map positions', () => {
   assert.equal(shortName('mit&ohne (Lochergut)'), 'mit&ohne');
   assert.equal(shortName('Riki Ramen Bā'), 'Riki Ramen Bā');
   assert.deepEqual(worldPixel({ lat: 0, lng: 0 }, 0), { x: 128, y: 128 });
+});
+
+test('scores can be typed with a comma or a point', () => {
+  assert.deepEqual(['4,5', ' 4.5 ', '5', ''].map(readScore), [4.5, 4.5, 5, undefined]);
+  for (const bad of ['0', '6', '5.1', 'good', '4.55', '-3']) assert.ok(Number.isNaN(readScore(bad)), bad);
 });

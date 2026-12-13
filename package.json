@@ -2,11 +2,16 @@
   "name": "zurich-food-map",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "build": "node --env-file-if-exists=.env sync/build.mjs",
-    "preview": "python3 -m http.server 8000 -d dist"
+    "preview": "python3 -m http.server 8000 -d dist",
+    "review:local": "node worker/dev.mjs",
+    "review:deploy": "npx --yes wrangler@4 deploy --config worker/wrangler.jsonc",
+    "review:codes": "node worker/make-codes.mjs"
   },
   "dependencies": {
     "heic-convert": "2.1.0",

@@ -90,6 +90,37 @@ h1:focus { outline: none; }
 .button { flex: 1; height: 50px; display: grid; place-content: center; background: var(--pink); color: var(--bg); text-decoration: none; font-weight: 800; border-radius: 2px; }
 .button.second { background: transparent; color: var(--cream); box-shadow: inset 0 0 0 1px var(--pink); }
 
+/* Reviews */
+.card-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.card-nav .chip { display: inline-flex; align-items: center; text-decoration: none; }
+.link { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 12px; padding: 0; border: 0; background: none; color: var(--cream); text-decoration: underline; }
+.form { display: grid; gap: 8px; margin-top: 12px; }
+.form label, .form legend { font-weight: 600; padding: 0; }
+.form input:not([type="radio"]), .form textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 2px; background: var(--panel); color: var(--cream);
+  font: 16px/1.4 var(--sans); } /* 16px stops iPhones zooming in on the field */
+.form textarea { resize: vertical; }
+.form ::placeholder { color: var(--muted); opacity: .75; }
+.form > label:not(:first-of-type), .form > .button { margin-top: 10px; }
+.form fieldset { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
+.form .button, .buttons .button { border: 0; font: 800 15px/1 var(--sans); width: 100%; }
+.button:disabled { opacity: .6; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.pair > div { display: grid; gap: 6px; }
+.choices { display: flex; gap: 8px; margin-top: 8px; }
+.choice { flex: 1; position: relative; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice span { display: grid; place-content: center; height: 44px; border: 1px solid var(--muted); border-radius: 2px; }
+.choice input:checked + span { background: var(--pink); border-color: var(--pink); color: var(--bg); }
+.choice input:focus-visible + span { outline: 2px solid #FFF; outline-offset: 2px; }
+.error { font-weight: 600; color: var(--pink); }
+.error:empty { display: none; }
+.warning { margin: 14px 0; padding: 10px 12px; background: var(--panel); border-left: 3px solid var(--pink); }
+.preview { margin: 12px 0; }
+.preview div { padding: 9px 0; border-top: 1px solid var(--line); }
+.preview dt { color: var(--muted); font-size: 13px; }
+.preview dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.buttons { display: grid; gap: 8px; margin-top: 16px; }
+
 /* Phone: the tab decides between map with list, and list only. Wide screens: both side by side. */
 #browse[data-view="list"] .map { display: none; }
 @media (min-width: 900px) {

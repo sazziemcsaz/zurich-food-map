@@ -18,6 +18,8 @@ Notion  ->  sync/ (GitHub Action)  ->  dist/places.json + photos  ->  site/ (bro
 | `site/lib.js` | Walking time, sorting, pin placement |
 | `site/map.js` | Google map and pins |
 | `site/app.js` | List, place card, location, navigation |
+| `site/review.js` | Sign-in and review form |
+| `worker/index.mjs` | Review service that writes to Notion |
 
 ## Set up
 
@@ -27,6 +29,25 @@ Notion  ->  sync/ (GitHub Action)  ->  dist/places.json + photos  ->  site/ (bro
    - Secret `NOTION_TOKEN`
    - Variable `GOOGLE_MAPS_KEY` (a variable, because browsers can see this key anyway)
 4. Actions > Publish map > **Run workflow**.
+
+## Reviews on the site (optional)
+
+```
+Phone  ->  worker/ (Cloudflare)  ->  Notion  ->  publish run  ->  map
+```
+
+The site never holds a key that can change Notion. The review service in `worker/` does. It knows who is writing from a personal code, and can change five things on places that already exist: both scores, good, less good, and would go back.
+
+1. **Notion:** create a second integration, "Resti Map reviews", with Read content and Update content. Connect it to the Zürich food map page only.
+2. **Cloudflare:** create a free account, then `npm run review:deploy`. It prints the address of the service.
+3. `npx wrangler secret put NOTION_WRITE_TOKEN --config worker/wrangler.jsonc` and paste the new Notion token.
+4. `npm run review:codes` makes one code each for Sarah and Choco.
+5. **GitHub:** add the variable `REVIEW_URL` with the address from step 2, then run Publish map.
+6. Optional, so reviews are public in minutes instead of the next day: a fine-grained GitHub token for this repository only, with Actions read and write, stored with `npx wrangler secret put GITHUB_TOKEN --config worker/wrangler.jsonc`.
+
+To switch it off, delete the `REVIEW_URL` variable and run Publish map. To stop all writing at once, delete the Notion integration.
+
+Try it without real data: `npm run review:local` starts the service with a fake Notion.
 
 ## Work on it locally
 

@@ -1,5 +1,9 @@
 // Pure calculations, no page or map code, so they can be tested with Node.
 
+// Phrases that could hint at where we live. The sync leaves such a text out, and the review form warns first.
+const HOME_HINTS = /\b(close by|nearby|near us|near home|close to (us|home)|(from|near|around|opposite|next to) (our|my|the) (home|flat|house|place|apartment)|from home|our (street|flat|neighbourhood|neighborhood)|round the corner|around the corner|walk from (home|us)|downstairs from)\b/i;
+export const hintsAtHome = (text) => HOME_HINTS.test(text ?? '');
+
 /** Walking estimate: straight line, plus 30% for real streets, at 80 m a minute. */
 export function walk(from, to) {
   if (!from || to.lat == null) return null;

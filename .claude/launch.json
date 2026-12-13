@@ -1,6 +1,25 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "preview", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "8000", "-d", "dist"], "port": 8000 }
+    {
+      "name": "preview",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8000",
+        "-d",
+        "dist"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "review-local",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "worker/dev.mjs"
+      ],
+      "port": 8787
+    }
   ]
 }

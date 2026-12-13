@@ -1,21 +1,13 @@
 import { arrange, chf, walk, walkText } from './lib.js';
+import { h } from './dom.js';
 import { createMap } from './map.js';
+import { canSignIn, isSignedIn, renderReview, renderSignIn, signOut } from './review.js';
 
 const CATEGORIES = ['All', 'Ramen', 'Kebab', 'Pizza', 'Sushi'];
 const $ = (id) => document.getElementById(id);
 
 // The location lives in this variable only. It is never saved, and never sent anywhere by this site.
 const state = { places: [], category: 'All', here: null, view: 'map', map: null, mapStarted: false, centreWanted: false };
-
-/** Builds an element. Text always goes in as text, never as HTML. */
-function h(tag, props = {}, ...children) {
-  const { class: className, ...rest } = props;
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  for (const [k, v] of Object.entries(rest)) if (v != null) node.setAttribute(k, v);
-  node.append(...children.flat().filter((c) => c != null && c !== false));
-  return node;
-}
 
 const date = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -108,7 +100,8 @@ const stat = (value, label, className) => h('div', {}, h('dt', {}, label), h('dd
 function renderPlace(p) {
   const w = walk(state.here, p);
   const s = p.score;
-  const who = (name, n) => stat(n == null ? '–' : n.toFixed(1), n != null && s.proposed ? `${name}, proposed` : name, n != null && s.proposed ? 'proposed' : null);
+  // Claude only ever proposes Sarah's score, so Choco's is always Choco's own.
+  const who = (name, n, proposed = false) => stat(n == null ? '–' : n.toFixed(1), n != null && proposed ? `${name}, proposed` : name, n != null && proposed ? 'proposed' : null);
   const dishMark = p.price?.unconfirmed ? '~' : '';
 
   const photos = p.photos.length && h('div', { class: 'photos' }, p.photos.map((f, i) =>
@@ -122,8 +115,9 @@ function renderPlace(p) {
     h('div', {}, h('strong', {}, d.name), d.note && h('div', { class: 'meta' }, d.note)),
     h('div', { class: 'right' }, d.chf != null && `${dishMark}${chf(d.chf)}`, d.verdict && h('span', { class: `tag ${d.verdict.toLowerCase()}` }, d.verdict))))];
 
-  const opinion = (p.pros || p.cons) && [h('h2', {}, 'Good and less good'),
-    p.pros && h('p', {}, h('strong', {}, 'Good: '), p.pros), p.cons && h('p', {}, h('strong', {}, 'Less good: '), p.cons)];
+  const opinion = (p.pros || p.cons || p.wouldReturn) && [h('h2', {}, 'Good and less good'),
+    p.pros && h('p', {}, h('strong', {}, 'Good: '), p.pros), p.cons && h('p', {}, h('strong', {}, 'Less good: '), p.cons),
+    p.wouldReturn && h('p', {}, h('strong', {}, 'Would go back: '), p.wouldReturn)];
 
   const price = p.price && [h('h2', {}, 'Price'),
     h('p', {}, `Typical main ${chf(p.price.chf)}. `, p.price.unconfirmed ? h('strong', {}, 'Unconfirmed.') : 'From the restaurant.'),
@@ -133,13 +127,14 @@ function renderPlace(p) {
   const title = h('h1', { tabindex: '-1' }, p.name);
   $('place').replaceChildren(
     h('header', { class: 'card-top' },
-      h('a', { class: 'back', href: `#/${state.view}` }, `Back to ${state.view}`),
+      h('div', { class: 'card-nav' }, h('a', { class: 'back', href: `#/${state.view}` }, `Back to ${state.view}`),
+        isSignedIn() && h('a', { class: 'chip', href: `#/review/${p.id}` }, s && !s.proposed ? 'Edit review' : 'Add review')),
       title,
       h('div', { class: 'meta' }, [p.address, p.categories.join(', '), p.occasion].filter(Boolean).join(' · ')),
       h('dl', { class: 'stats' },
         p.price && stat(chf(p.price.chf), p.price.unconfirmed ? 'main, unconfirmed' : 'typical main'),
         w && stat(walkText(w), 'estimated walk'),
-        s && [who('Sarah', s.sarah), who('Choco', s.choco)])),
+        s && [who('Sarah', s.sarah, s.proposed), who('Choco', s.choco)])),
     h('main', { class: 'card' },
       !s && h('p', { class: 'meta' }, p.visited ? 'No score yet.' : 'We have not been here yet.'),
       s?.proposed && h('p', { class: 'meta' }, 'Dashed score: proposed by Claude from our notes, not given by us.'),
@@ -150,11 +145,34 @@ function renderPlace(p) {
   return title;
 }
 
-// ---------- Pages: #/map, #/list, #/place/<id> ----------
+// ---------- Sign-in link at the end of the list ----------
+
+function renderAccount() {
+  if (!canSignIn) return;
+  $('account').replaceChildren(isSignedIn()
+    ? h('button', { class: 'link', type: 'button', onclick: () => { signOut(); renderAccount(); } }, 'Sign out')
+    : h('a', { class: 'link', href: '#/signin' }, 'Sign in to add reviews'));
+}
+
+/** Shows a saved review straight away, before the public site is updated. */
+function onSaved(id, changes) {
+  state.places = state.places.map((p) => (p.id === id ? { ...p, ...changes } : p));
+  state.map?.update(state.places.find((p) => p.id === id));
+}
+
+// ---------- Pages: #/map, #/list, #/place/<id>, #/review/<id>, #/signin ----------
 
 function route() {
   const [, page, id] = location.hash.split('/');
-  const p = page === 'place' && state.places.find((x) => x.id === id);
+  const p = ['place', 'review'].includes(page) && state.places.find((x) => x.id === id);
+  if (canSignIn && (page === 'signin' || (page === 'review' && p))) {
+    $('browse').hidden = true;
+    $('place').hidden = false;
+    document.title = 'Reviews · Zürich food map';
+    if (page === 'review' && isSignedIn()) renderReview($('place'), p, onSaved);
+    else renderSignIn($('place'));
+    return;
+  }
   const wasOpen = !$('place').hidden;
   $('browse').hidden = Boolean(p);
   $('place').hidden = !p;
@@ -172,6 +190,7 @@ function route() {
     else $(`tab-${v}`).removeAttribute('aria-current');
   }
   renderPlaces();
+  renderAccount();
   if ($('map').offsetParent !== null) startMap();
 }
 

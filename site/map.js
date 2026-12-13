@@ -71,6 +71,7 @@ export async function createMap(node, key, allPlaces) {
     const projection = overlay.getProjection();
     if (!projection) return;
     const px = (spot) => { const p = projection.fromLatLngToDivPixel(new g.LatLng(spot.lat, spot.lng)); return { x: p.x, y: p.y }; };
+    pins.filter((pin) => pin.resized && pin.label.offsetWidth).forEach((pin) => { pin.w = pin.label.offsetWidth; pin.resized = false; });
     const active = pins.filter((pin) => shownIds.has(pin.place.id));
     const points = active.map((pin) => ({ ...px(pin.place), w: pin.w, h: pin.h, side: pin.side }));
     const room = visibleLabels(points);
@@ -95,6 +96,18 @@ export async function createMap(node, key, allPlaces) {
       pins.forEach((pin) => { pin.a.hidden = !shownIds.has(pin.place.id); });
       overlay.draw();
       layer.style.visibility = '';
+    },
+    /** A new score shows on the label straight away. Its side of the dot stays the same. */
+    update(place) {
+      const pin = pins.find((x) => x.place.id === place.id);
+      if (!pin) return;
+      const fresh = pinElement(place);
+      g.OverlayView.preventMapHitsFrom(fresh.a);
+      fresh.a.classList.add(pin.side);
+      fresh.a.hidden = pin.a.hidden;
+      pin.a.replaceWith(fresh.a);
+      Object.assign(pin, { place, ...fresh });
+      pin.resized = true; // measured on the next draw, because a hidden map has no sizes
     },
     fit(places) {
       const bounds = new g.LatLngBounds();

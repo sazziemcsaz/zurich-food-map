@@ -1,4 +1,5 @@
 // Turns Notion pages into the public JSON. Only fields named here are ever published.
+import { hintsAtHome } from '../site/lib.js';
 
 const plain = (rich) => (rich ?? []).map((t) => t.plain_text).join('').trim();
 
@@ -20,12 +21,9 @@ export function prop(page, name) {
   }
 }
 
-// Phrases that could hint at where we live. A matching text is left out of the site.
-const HOME_HINTS = /\b(close by|nearby|near us|near home|close to (us|home)|(from|near|around|opposite|next to) (our|my|the) (home|flat|house|place|apartment)|from home|our (street|flat|neighbourhood|neighborhood)|round the corner|around the corner|walk from (home|us)|downstairs from)\b/i;
-
 const REQUIRED = {
   places: ['Name', 'Address', 'Category', 'Status', 'Sarah score', 'Choco score', 'Score status', 'Typical main CHF',
-    'Price source', 'Price checked', 'Price note', 'Pros', 'Cons', 'Google place ID', 'Google Maps', 'Uber Eats'],
+    'Price source', 'Price checked', 'Price note', 'Pros', 'Cons', 'Would return', 'Google place ID', 'Google Maps', 'Uber Eats'],
   visits: ['Place', 'Food', 'Service', 'Ambience', 'Getting a table', 'Price value', 'Photos'],
   dishes: ['Name', 'Place', 'Verdict', 'Price CHF', 'Notes'],
 };
@@ -79,25 +77,32 @@ export function mapsUrl(name, address, placeId, stored) {
     ?? `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: `${name} ${address ?? 'Zürich'}` })}`;
 }
 
+/** The public id of every place, in Notion's order: [{id, page}]. The review service uses the same ids. */
+export function withIds(pages) {
+  const used = new Set();
+  return pages.filter((p) => prop(p, 'Name')).map((page) => {
+    const base = slug(prop(page, 'Name'));
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return { id, page };
+  });
+}
+
 /** Returns the places plus the Notion photo files still to be downloaded. */
 export function transform(raw, warn = () => {}) {
-  const usedIds = new Set();
   const linkedTo = (rows, placeId) => rows.filter((r) => prop(r, 'Place')?.includes(placeId));
 
-  return raw.places.filter((p) => prop(p, 'Name')).map((page) => {
+  return withIds(raw.places).map(({ id, page }) => {
     const name = prop(page, 'Name');
     const text = (row, field) => {
       const value = prop(row, field);
-      if (value && HOME_HINTS.test(value)) {
+      if (hintsAtHome(value)) {
         warn('Text withheld, it may hint at your home', `${name}: ${field}: "${value}"`);
         return null;
       }
       return value;
     };
-
-    let id = slug(name);
-    for (let n = 2; usedIds.has(id); n++) id = `${slug(name)}-${n}`;
-    usedIds.add(id);
 
     const visits = linkedTo(raw.visits, page.id);
     const dishes = linkedTo(raw.dishes, page.id);
@@ -120,11 +125,12 @@ export function transform(raw, warn = () => {}) {
         occasion: text(page, 'Occasion'),
         lat: null, lng: null,
         price: chf === null ? null : { chf, unconfirmed, source, checked: prop(page, 'Price checked'), note: text(page, 'Price note') },
-        // Anything not marked "Given by us" is shown as proposed.
-        score: ours === null ? null : { ours, sarah, choco, proposed: prop(page, 'Score status') !== 'Given by us' },
+        // Only Sarah's score is ever proposed by Claude. Anything not marked "Given by us" counts as proposed.
+        score: ours === null ? null : { ours, sarah, choco, proposed: sarah !== null && prop(page, 'Score status') !== 'Given by us' },
         criteria: CRITERIA
           .map(([label, field]) => ({ label, score: round1(mean(visits.map((v) => prop(v, field)))) }))
           .filter((c) => c.score !== null),
+        wouldReturn: prop(page, 'Would return'),
         pros: text(page, 'Pros'),
         cons: text(page, 'Cons'),
         dishes: dishes.map((d) => ({

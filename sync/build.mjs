@@ -44,7 +44,7 @@ const places = rows.map((r) => r.place);
 await writeFile(path.join(dist, 'places.json'), JSON.stringify({ updated: new Date().toISOString(), places }));
 // The browser key is public by design. Its website restriction and daily cap protect it.
 await writeFile(path.join(dist, 'config.js'),
-  `window.FOOD_MAP = ${JSON.stringify({ mapsKey: process.env.GOOGLE_MAPS_KEY || null })};\n`);
+  `window.FOOD_MAP = ${JSON.stringify({ mapsKey: process.env.GOOGLE_MAPS_KEY || null, reviewUrl: process.env.REVIEW_URL || null })};\n`);
 
 console.log(`Built ${places.length} places, ${places.filter((p) => p.lat).length} with a pin, ${places.reduce((n, p) => n + p.photos.length, 0)} photos.`);
 for (const [kind, details] of warnings) {
