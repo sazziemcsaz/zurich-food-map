@@ -52,6 +52,10 @@ export async function createMap(node, key) {
 
   let pins = [];
   let here = null;
+  let ready = false; // true once the first view has settled
+  // Label offsets per zoom level. The same zoom always gives the same picture, wherever you pan.
+  let layouts = new Map();
+  let last = new Map(); // place id -> its latest offset, the starting point for the next zoom
   const layer = el('div');
   const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   lines.setAttribute('class', 'pin-lines');
@@ -62,44 +66,53 @@ export async function createMap(node, key) {
   const overlay = new g.OverlayView();
   overlay.onAdd = () => overlay.getPanes().floatPane.append(layer);
   overlay.onRemove = () => layer.remove();
-  // Google calls draw() after each zoom, when the pixel distances between pins change.
+  function layout(projection, points) {
+    const zoom = map.getZoom();
+    if (layouts.has(zoom)) return layouts.get(zoom);
+    // Many pins on a small map: shorter labels without "CHF". Not tied to the zoom, so labels never change size while you move.
+    layer.classList.toggle('compact', pins.length > 6 && node.clientWidth < 700);
+    const h = pins[0]?.label.offsetHeight || 44;
+    // The very first layout keeps every label inside the screen. Later ones only avoid overlaps.
+    const corner = projection.fromLatLngToDivPixel(projection.fromContainerPixelToLatLng(new g.Point(0, 0)));
+    const view = last.size ? null : { x: corner.x, y: corner.y, w: node.clientWidth, h: node.clientHeight };
+    const offsets = layoutPins(points.map((p, i) => ({ ...p, w: pins[i].label.offsetWidth, keep: last.get(pins[i].place.id) })), { view, h });
+    layouts.set(zoom, offsets);
+    return offsets;
+  }
+
+  // Google calls draw() when the pixel grid changes: after a zoom, and sometimes after a long pan.
   overlay.draw = () => {
     const projection = overlay.getProjection();
-    if (!projection) return;
-    const px = (spot) => projection.fromLatLngToDivPixel(new g.LatLng(spot.lat, spot.lng));
-    // The visible area, in the same pixels as the pins.
-    const corner = projection.fromLatLngToDivPixel(projection.fromContainerPixelToLatLng(new g.Point(0, 0)));
-    const view = { ...xy(corner), w: node.clientWidth, h: node.clientHeight };
-    const at = pins.map((pin) => xy(px(pin.place)));
-    // Many pins on a small map: shorter labels without "CHF", so they still fit.
-    const visible = at.filter((p) => p.x > view.x && p.y > view.y && p.x < view.x + view.w && p.y < view.y + view.h).length;
-    layer.classList.toggle('compact', visible > 6 && view.w < 700);
-    const points = pins.map((pin, i) => ({ ...at[i], w: pin.label.offsetWidth }));
-    const height = pins[0]?.label.offsetHeight ?? 44;
-    const spots = layoutPins(points, view, height);
+    if (!projection || !ready) return;
+    const px = (spot) => { const p = projection.fromLatLngToDivPixel(new g.LatLng(spot.lat, spot.lng)); return { x: p.x, y: p.y }; };
+    const points = pins.map((pin) => px(pin.place));
+    const offsets = layout(projection, points);
     lines.replaceChildren(...pins.map((pin, i) => {
       const { x, y } = points[i];
+      const { dx, dy } = offsets[i];
+      last.set(pin.place.id, offsets[i]);
       place(pin.dot, x, y);
-      place(pin.label, spots[i].x, spots[i].y);
+      place(pin.label, x + dx, y + dy);
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      const end = { x1: x, y1: y, x2: spots[i].x + points[i].w / 2, y2: spots[i].y + height / 2 };
-      Object.entries(end).forEach(([k, v]) => line.setAttribute(k, v));
+      Object.entries({ x1: x, y1: y, x2: x + dx, y2: y + dy }).forEach(([k, v]) => line.setAttribute(k, v));
       return line;
     }));
     me.hidden = !here;
     if (here) { const p = px(here); place(me, p.x, p.y); }
   };
   overlay.setMap(map);
-  // Once the map stops moving, place the labels again for what is now visible.
-  map.addListener('idle', () => overlay.draw());
-  const xy = (p) => ({ x: p.x, y: p.y });
+  // Labels appear once the first view has settled, so they are not seen jumping into place.
+  const settled = new Promise((resolve) => { g.event.addListenerOnce(map, 'idle', resolve); });
+  // They are measured for the layout, so the web font has to be in as well.
+  Promise.all([settled, document.fonts?.ready]).then(() => { ready = true; overlay.draw(); });
   const place = (node, x, y) => { node.style.left = `${x}px`; node.style.top = `${y}px`; };
-
-  // Labels are measured for the layout, so lay out again once the web font is in.
-  document.fonts?.ready.then(() => overlay.draw());
 
   return {
     show(places) {
+      const shown = places.filter((p) => p.lat != null);
+      const same = shown.length === pins.length && shown.every((p) => pins.some((pin) => pin.place.id === p.id));
+      if (same) return; // re-sorting the list must not touch the map
+      layouts = new Map();
       pins = places.filter((p) => p.lat != null).map((p) => {
         const label = pinElement(p);
         g.OverlayView.preventMapHitsFrom(label);

@@ -54,7 +54,7 @@ h1:focus { outline: none; }
 .pin-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .pin-lines line { stroke: var(--cream); stroke-width: 1.5; }
 .pin-dot { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--cream); pointer-events: none; }
-.pin { display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 10px; border-radius: 2px; background: var(--cream); color: var(--bg);
+.pin { transform: translate(-50%, -50%); display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 10px; border-radius: 2px; background: var(--cream); color: var(--bg);
   font: 15px/1 var(--sans); white-space: nowrap; text-decoration: none; box-shadow: 0 0 0 1px var(--bg); }
 .pin.ours { background: var(--pink); }
 .pin strong { font-weight: 800; white-space: pre; }
