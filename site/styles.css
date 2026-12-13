@@ -1,0 +1,94 @@
+:root {
+  --bg: #2B0F16; --panel: #3A1820; --pink: #F4C7C3; --cream: #FBF1EC; --muted: #D9B8BC; --line: #6A404A;
+  --serif: 'Instrument Serif', Georgia, serif;
+  --sans: 'Schibsted Grotesk', system-ui, sans-serif;
+  --pad: 20px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--cream); font: 15px/1.4 var(--sans); }
+a { color: inherit; }
+h1, h2, p, ul { margin: 0; padding: 0; }
+h1, h2, .name { font-family: var(--serif); font-weight: 400; }
+h1 { font-size: 44px; line-height: 1; overflow-wrap: anywhere; }
+h2 { font-size: 26px; line-height: 1.2; margin: 18px 0 6px; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid #FFF; outline-offset: 2px; }
+h1:focus { outline: none; }
+
+.view { height: 100vh; height: 100dvh; display: flex; flex-direction: column; max-width: 640px; margin: 0 auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px var(--pad) 12px; }
+.filters { display: flex; flex: none; gap: 8px; padding: 2px var(--pad) 12px; overflow-x: auto; scrollbar-width: none; }
+.filters::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 2px; background: transparent; color: var(--cream); }
+.chip[aria-pressed="true"] { background: var(--pink); border-color: var(--pink); color: var(--bg); }
+.chip:disabled { opacity: .6; }
+.status { padding: 0 var(--pad) 12px; color: var(--muted); }
+.status:empty { display: none; }
+.panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.map { flex: 0 0 52%; background: var(--panel); position: relative; overflow: hidden; }
+.map-message { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--muted); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--pad); }
+
+.list { list-style: none; }
+.list a { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 66px; padding: 8px 0; border-top: 1px solid var(--line); text-decoration: none; }
+.list li:first-child a { border-top-color: transparent; }
+.name { font-size: 23px; line-height: 1.2; }
+.meta, .small { color: var(--muted); }
+.small { font-size: 13px; }
+#legend { padding: 12px 0 20px; border-top: 1px solid var(--line); }
+.price { font-weight: 800; font-size: 19px; white-space: nowrap; text-align: right; }
+.price .small { display: block; font-weight: 400; }
+
+/* Solid = given by us. Dashed = proposed by Claude. Used on pins, in the list and on the card. */
+.proposed { border: 1px dashed currentColor; border-radius: 2px; padding: 0 5px; white-space: nowrap; }
+
+.tabs { display: flex; padding: 0 var(--pad) calc(10px + env(safe-area-inset-bottom)); }
+.tabs a { flex: 1; height: 48px; display: grid; place-content: center; text-decoration: none; font-weight: 600; border-top: 3px solid var(--line); color: var(--muted); }
+.tabs a[aria-current] { border-color: var(--pink); color: var(--cream); }
+
+/* Pins */
+.pin-dot, .pin, .me { position: absolute; }
+.pin-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.pin-lines line { stroke: var(--cream); stroke-width: 1.5; }
+.pin-dot { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--cream); pointer-events: none; }
+.pin { display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 10px; border-radius: 2px; background: var(--cream); color: var(--bg);
+  font: 15px/1 var(--sans); white-space: nowrap; text-decoration: none; box-shadow: 0 0 0 1px var(--bg); }
+.pin.ours { background: var(--pink); }
+.pin strong { font-weight: 800; }
+.pin .proposed { padding: 3px 4px; }
+.pin:hover, .pin:focus-visible { z-index: 5; }
+.me { width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: #2F6BFF; border: 3px solid #FFF; pointer-events: none; }
+
+/* Place card */
+.card-top { padding: 8px var(--pad) 12px; }
+.back { display: inline-flex; align-items: center; height: 44px; }
+.stats { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.stats dt { color: var(--muted); font-size: 13px; }
+.stats dd { margin: 0; font-weight: 800; font-size: 21px; white-space: nowrap; }
+.stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; align-items: flex-start; }
+.card { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--pad) 16px; }
+.card > h2:first-child { margin-top: 4px; }
+.photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.photos img { display: block; width: 100%; height: 90px; object-fit: cover; border-radius: 2px; background: var(--panel); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 34px; border-top: 1px solid var(--line); }
+.dish { align-items: flex-start; padding: 9px 0; }
+.dish .right { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.tag { padding: 1px 7px; border: 1px solid var(--pink); border-radius: 2px; font-size: 13px; font-weight: 600; color: var(--pink); }
+.tag.order { background: var(--pink); color: var(--bg); }
+.card p + p { margin-top: 6px; }
+.actions { display: flex; gap: 8px; padding: 10px var(--pad) calc(16px + env(safe-area-inset-bottom)); }
+.button { flex: 1; height: 50px; display: grid; place-content: center; background: var(--pink); color: var(--bg); text-decoration: none; font-weight: 800; border-radius: 2px; }
+.button.second { background: transparent; color: var(--cream); box-shadow: inset 0 0 0 1px var(--pink); }
+
+/* Phone: the tab decides between map with list, and list only. Wide screens: both side by side. */
+#browse[data-view="list"] .map { display: none; }
+@media (min-width: 900px) {
+  #browse { max-width: none; }
+  #browse .panes, #browse[data-view="list"] .panes { flex-direction: row; }
+  #browse[data-view] .map { display: block; flex: 1; }
+  #browse .scroll { flex: 0 0 420px; }
+  .tabs { display: none; }
+}

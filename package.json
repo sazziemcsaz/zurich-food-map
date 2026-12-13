@@ -1,0 +1,15 @@
+{
+  "name": "zurich-food-map",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.9" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node --env-file-if-exists=.env sync/build.mjs",
+    "preview": "python3 -m http.server 8000 -d dist"
+  },
+  "dependencies": {
+    "heic-convert": "2.1.0",
+    "sharp": "0.35.6"
+  }
+}
