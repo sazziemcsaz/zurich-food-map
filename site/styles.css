@@ -1,5 +1,5 @@
 :root {
-  --bg: #2B0F16; --panel: #3A1820; --pink: #F4C7C3; --cream: #FBF1EC; --muted: #D9B8BC; --line: #6A404A;
+  --bg: #2B0F16; --panel: #3A1820; --pink: #F4C7C3; --cream: #FBF1EC; --muted: #D9B8BC; --line: #6A404A; --edge: #A9828A; /* edge: outlines of things you can tap */
   --serif: 'Instrument Serif', Georgia, serif;
   --sans: 'Schibsted Grotesk', system-ui, sans-serif;
   --pad: 20px;
@@ -19,16 +19,17 @@ h1:focus { outline: none; }
 
 .view { height: 100vh; height: 100dvh; display: flex; flex-direction: column; max-width: 640px; margin: 0 auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px var(--pad) 12px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px var(--pad); }
+.top h1 { font-size: 30px; }
 .filters { display: flex; flex: none; gap: 8px; padding: 2px var(--pad) 12px; overflow-x: auto; scrollbar-width: none; }
 .filters::-webkit-scrollbar { display: none; }
-.chip { flex: none; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 2px; background: transparent; color: var(--cream); }
+.chip { flex: none; height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 2px; background: transparent; color: var(--cream); }
 .chip[aria-pressed="true"] { background: var(--pink); border-color: var(--pink); color: var(--bg); }
 .chip:disabled { opacity: .6; }
 .status { padding: 0 var(--pad) 12px; color: var(--muted); }
 .status:empty { display: none; }
 .panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.map { flex: 0 0 52%; background: var(--panel); position: relative; overflow: hidden; }
+.map { flex: 0 0 56%; background: var(--panel); position: relative; overflow: hidden; }
 .map-message { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--muted); }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--pad); }
 
@@ -41,6 +42,11 @@ h1:focus { outline: none; }
 #legend { padding: 12px 0 20px; border-top: 1px solid var(--line); }
 .price { font-weight: 800; font-size: 19px; white-space: nowrap; text-align: right; }
 .price .small { display: block; font-weight: 400; }
+.what { min-width: 0; }
+.what .meta { display: flex; align-items: baseline; gap: 8px; }
+.what .proposed, .given { flex: none; color: var(--cream); font-weight: 600; }
+.order-line { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Solid = given by us. Dashed = proposed by Claude. Used on pins, in the list and on the card. */
 .proposed { border: 1px dashed currentColor; border-radius: 2px; padding: 0 5px; white-space: nowrap; }

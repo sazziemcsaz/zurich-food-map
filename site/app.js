@@ -1,4 +1,4 @@
-import { arrange, chf, walk, walkText } from './lib.js';
+import { arrange, chf, walk, walkText, whatToOrder } from './lib.js';
 import { h } from './dom.js';
 import { createMap } from './map.js';
 import { canSignIn, isSignedIn, renderReview, renderSignIn, signOut } from './review.js';
@@ -25,24 +25,28 @@ function renderFilters() {
   }));
 }
 
+// "~" marks a price from a delivery app or guide. Screen readers get the word instead.
+const spoken = (text) => h('span', { class: 'spoken' }, text);
+const money = (price) => [price.unconfirmed && h('span', { 'aria-hidden': 'true' }, '~'), price.unconfirmed && spoken('about '), chf(price.chf)].filter(Boolean);
+
 function listRow(p) {
-  const bits = [];
-  if (p.walk) bits.push(`${walkText(p.walk)} walk, `);
-  else if (state.here) bits.push('exact address missing, ');
-  if (!p.score) bits.push(p.visited ? 'no score yet' : 'not tried yet');
-  else if (p.score.proposed) bits.push(h('span', { class: 'proposed' }, `${p.score.ours.toFixed(1)} proposed`));
-  else bits.push(`rated ${p.score.ours.toFixed(1)}`);
+  const score = p.score && (p.score.proposed
+    ? h('span', { class: 'proposed' }, p.score.ours.toFixed(1), spoken(' proposed by Claude'))
+    : h('span', { class: 'given' }, spoken('rated '), p.score.ours.toFixed(1)));
+  const order = whatToOrder(p);
+  const away = p.walk ? `${walkText(p.walk)} walk` : state.here && 'no exact address';
   return h('li', {}, h('a', { href: `#/place/${p.id}` },
-    h('div', {}, h('div', { class: 'name' }, p.name), h('div', { class: 'meta' }, bits)),
-    p.price && h('div', { class: 'price' }, chf(p.price.chf), p.price.unconfirmed && h('span', { class: 'small' }, 'unconfirmed'))));
+    h('div', { class: 'what' }, h('div', { class: 'name' }, p.name),
+      h('div', { class: 'meta' }, score || (p.visited ? 'No score yet' : 'Not tried yet'), order && h('span', { class: 'order-line' }, `Order: ${order}`))),
+    (p.price || away) && h('div', { class: 'price' }, p.price && money(p.price), away && h('span', { class: 'small' }, away))));
 }
 
 function renderPlaces() {
   const shown = arrange(state.places, state.category, state.here);
   $('title').textContent = state.here ? (state.view === 'map' ? 'Near you' : 'Nearest first') : (state.view === 'map' ? 'Zürich' : 'Best first');
   $('list').replaceChildren(...(shown.length ? shown.map(listRow) : [h('li', { class: 'meta' }, `No ${state.category.toLowerCase()} places yet.`)]));
-  $('legend').textContent = 'Price is the typical main. Unconfirmed: from a delivery app or guide, not the restaurant. '
-    + 'Dashed score: proposed by Claude. Solid score: given by us.'
+  $('legend').textContent = 'Price is the typical main. ~ means it comes from a delivery app or guide, not the restaurant. '
+    + 'A dashed score was proposed by Claude, the others are ours.'
     + (state.here ? ' Walking times are estimates.' : ' Tap Near me to sort by walking time.');
   state.map?.show(shown);
 }
@@ -101,7 +105,7 @@ function renderPlace(p) {
   const w = walk(state.here, p);
   const s = p.score;
   // Claude only ever proposes Sarah's score, so Choco's is always Choco's own.
-  const who = (name, n, proposed = false) => stat(n == null ? '–' : n.toFixed(1), n != null && proposed ? `${name}, proposed` : name, n != null && proposed ? 'proposed' : null);
+  const who = (name, n, proposed = false) => stat(n == null ? '–' : n.toFixed(1), name, n != null && proposed ? 'proposed' : null);
   const dishMark = p.price?.unconfirmed ? '~' : '';
 
   const photos = p.photos.length && h('div', { class: 'photos' }, p.photos.map((f, i) =>
@@ -120,7 +124,7 @@ function renderPlace(p) {
     p.wouldReturn && h('p', {}, h('strong', {}, 'Would go back: '), p.wouldReturn)];
 
   const price = p.price && [h('h2', {}, 'Price'),
-    h('p', {}, `Typical main ${chf(p.price.chf)}. `, p.price.unconfirmed ? h('strong', {}, 'Unconfirmed.') : 'From the restaurant.'),
+    h('p', {}, 'Typical main ', money(p.price), p.price.unconfirmed ? '. Not confirmed by the restaurant.' : '. From the restaurant.'),
     p.price.note && h('p', {}, p.price.note),
     h('p', { class: 'small' }, [`Source: ${p.price.source ?? 'not recorded'}`, p.price.checked && `checked ${date(p.price.checked)}`].filter(Boolean).join(', '))];
 
@@ -133,12 +137,12 @@ function renderPlace(p) {
       title,
       h('div', { class: 'meta' }, [p.address, p.categories.join(', '), p.occasion].filter(Boolean).join(' · ')),
       h('dl', { class: 'stats' },
-        p.price && stat(chf(p.price.chf), p.price.unconfirmed ? 'main, unconfirmed' : 'typical main'),
+        p.price && stat(money(p.price), 'typical main'),
         w && stat(walkText(w), 'estimated walk'),
         s && [who('Sarah', s.sarah, s.proposed), who('Choco', s.choco)])),
     h('main', { class: 'card' },
       !s && h('p', { class: 'meta' }, p.visited ? 'No score yet.' : 'We have not been here yet.'),
-      s?.proposed && h('p', { class: 'meta' }, 'Dashed score: proposed by Claude from our notes, not given by us.'),
+      s?.proposed && h('p', { class: 'meta' }, 'The dashed score was proposed by Claude from our notes. We have not confirmed it yet.'),
       ...[photos, scores, dishes, opinion, price].flat(2).filter(Boolean)),
     h('div', { class: 'actions' },
       h('a', { class: 'button', href: p.mapsUrl, target: '_blank', rel: 'noopener' }, 'Google Maps'),

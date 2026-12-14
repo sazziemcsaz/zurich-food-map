@@ -19,6 +19,9 @@ export const walkText = (w) => (w.minutes > 90 ? `${Math.round(w.metres / 1000)}
 
 export const chf = (n) => `CHF ${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
+/** The dishes we say to order, for the list. */
+export const whatToOrder = (p) => p.dishes.filter((d) => d.verdict === 'Order').map((d) => d.name).join(', ');
+
 /** Filter, then nearest first. Without a location: best score first. Unknown values go last. */
 export function arrange(places, category, here) {
   return places
