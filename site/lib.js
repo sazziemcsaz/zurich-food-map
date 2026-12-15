@@ -22,6 +22,10 @@ export const chf = (n) => `CHF ${Number.isInteger(n) ? n : n.toFixed(2)}`;
 /** The dishes we say to order, for the list. */
 export const whatToOrder = (p) => p.dishes.filter((d) => d.verdict === 'Order').map((d) => d.name).join(', ');
 
+/** Orders of one kind, best first, unscored last. */
+export const arrangeOrders = (orders, type) => orders.filter((o) => o.type === type)
+  .sort((a, b) => (b.score?.ours ?? -1) - (a.score?.ours ?? -1) || a.name.localeCompare(b.name));
+
 /** Filter, then nearest first. Without a location: best score first. Unknown values go last. */
 export function arrange(places, category, here) {
   return places

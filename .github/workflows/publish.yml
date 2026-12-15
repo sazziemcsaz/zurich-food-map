@@ -1,9 +1,9 @@
 name: Publish map
 
 on:
-  schedule:
-    - cron: '23 4 * * *' # every day, about 05:23 in winter and 06:23 in summer
-  workflow_dispatch: # the "Run workflow" button
+  # Started by the review service: after each review, when Notion changed, and at least once a day.
+  # No schedule here on purpose: GitHub switches off a workflow with a schedule after 60 days without commits.
+  workflow_dispatch: # also the "Run workflow" button
   push:
     branches: [main]
 
@@ -32,6 +32,7 @@ jobs:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           GOOGLE_MAPS_KEY: ${{ vars.GOOGLE_MAPS_KEY }}
           REVIEW_URL: ${{ vars.REVIEW_URL }}
+          SITE_URL: https://sazziemcsaz.github.io/zurich-food-map/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

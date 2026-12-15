@@ -1,6 +1,6 @@
 # Zürich food map
 
-A phone-first map and list of restaurants in Zürich. Notion holds the data. A daily GitHub Action turns it into a static site on GitHub Pages.
+A phone-first map and list of restaurants in Zürich. Notion holds the data. A GitHub Action turns it into a static site on GitHub Pages.
 
 ## How it works
 
@@ -36,14 +36,16 @@ Notion  ->  sync/ (GitHub Action)  ->  dist/places.json + photos  ->  site/ (bro
 Phone  ->  worker/ (Cloudflare)  ->  Notion  ->  publish run  ->  map
 ```
 
-The site never holds a key that can change Notion. The review service in `worker/` does. It knows who is writing from a personal code, and can change five things on places that already exist: both scores, good, less good, and would go back.
+The site never holds a key that can change Notion. The review service in `worker/` does. It knows who is writing from a personal code. On places that already exist it can change both scores, good, less good, and would go back. It can also add and change rows in Orders (Uber Eats and Too Good To Go).
 
-1. **Notion:** create a second integration, "Resti Map reviews", with Read content and Update content. Connect it to the Zürich food map page only.
+Every 10 minutes the service checks whether something changed in Notion itself, and publishes it. It also publishes once a day in any case.
+
+1. **Notion:** create a second integration, "Resti Map reviews", with Read content, Update content and Insert content (for new orders). Connect it to the Zürich food map page only.
 2. **Cloudflare:** create a free account, then `npm run review:deploy`. It prints the address of the service.
 3. `npx wrangler secret put NOTION_WRITE_TOKEN --config worker/wrangler.jsonc` and paste the new Notion token.
 4. `npm run review:codes` makes one code each for Sarah and Choco.
 5. **GitHub:** add the variable `REVIEW_URL` with the address from step 2, then run Publish map.
-6. Optional, so reviews are public in minutes instead of the next day: a fine-grained GitHub token for this repository only, with Actions read and write, stored with `npx wrangler secret put GITHUB_TOKEN --config worker/wrangler.jsonc`.
+6. So that changes are published by themselves: a fine-grained GitHub token (note the day it expires) for this repository only, with Actions read and write, stored with `npx wrangler secret put GITHUB_TOKEN --config worker/wrangler.jsonc`.
 
 To switch it off, delete the `REVIEW_URL` variable and run Publish map. To stop all writing at once, delete the Notion integration.
 
@@ -72,5 +74,7 @@ Open http://localhost:8000. The local build lists every data problem by name. On
 
 ## Good to know
 
-- GitHub pauses schedules after 60 days without repository activity. Re-enable it under Actions > Publish map.
+- The timer lives in `worker/wrangler.jsonc`, not in the GitHub workflow. GitHub switches off workflows with a schedule after 60 days without commits, and that would stop the reviews from being published too.
+- When the GitHub token expires, reviews are still saved in Notion but no longer published. The form says so. Until there is a new one, use Actions > Publish map > Run workflow.
+- If the address service is down, places keep their last pin.
 - New Notion columns need to be added in `sync/transform.mjs` before they appear.

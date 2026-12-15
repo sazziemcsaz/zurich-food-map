@@ -1,25 +1,23 @@
-// Sign-in and the review form. Reviews go to the review service, which saves them in Notion.
+// Sign-in and the forms. Everything goes to the review service, which saves it in Notion.
 import { h } from './dom.js';
 import { hintsAtHome } from './lib.js';
+import { code, drafts, mergeDraft } from './store.js';
 
 const API = window.FOOD_MAP?.reviewUrl;
-const KEY = 'food-map-code';
-const drafts = new Map(); // unsaved forms, so going back by accident loses nothing
-
-const readCode = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 export const canSignIn = Boolean(API);
-export const isSignedIn = () => canSignIn && Boolean(readCode());
-export function signOut() { try { localStorage.removeItem(KEY); } catch { /* storage is blocked */ } drafts.clear(); }
+export const isSignedIn = () => canSignIn && Boolean(code.get());
+export const signOut = () => { code.forget(); drafts.dropAll(); };
 
 class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-async function api(path, body, code = readCode()) {
+async function api(path, body, as = code.get()) {
   let res;
   try {
     res = await fetch(`${API}${path}`, {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: `Bearer ${code}`, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${as}`, ...(body && { 'Content-Type': 'application/json' }) },
       body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(45_000),
     });
   } catch { throw new ApiError(0, 'No connection. Your text is still here. Please try again.'); }
   const data = await res.json().catch(() => ({}));
@@ -36,28 +34,28 @@ const page = (root, back, title, ...content) => {
   heading.focus();
 };
 
-export function renderSignIn(root, place, onDone) {
+export function renderSignIn(root, back, onDone) {
   const error = h('p', { class: 'error', role: 'alert' });
   // The fixed username lets the phone's password manager save the code.
-  const code = h('input', { id: 'code', type: 'password', autocomplete: 'current-password', autocapitalize: 'off', spellcheck: 'false', required: true });
+  const input = h('input', { id: 'code', type: 'password', autocomplete: 'current-password', autocapitalize: 'off', spellcheck: 'false', required: true });
   const button = h('button', { class: 'button', type: 'submit' }, 'Sign in');
   const form = h('form', { class: 'form' },
     h('input', { type: 'text', autocomplete: 'username', value: 'food-map', hidden: true }),
-    h('label', { for: 'code' }, 'Your personal code'), code, error, button);
+    h('div', { class: 'field' }, h('label', { for: 'code' }, 'Your personal code'), input), error, button);
   form.onsubmit = async (e) => {
     e.preventDefault();
     button.disabled = true;
     error.textContent = '';
     try {
-      await api('/me', null, code.value.trim());
-      localStorage.setItem(KEY, code.value.trim());
+      await api('/me', null, input.value.trim());
+      code.set(input.value.trim());
       onDone();
     } catch (err) {
       error.textContent = err.status === 401 ? 'That code is not right. Check it and try again.' : err.message;
       button.disabled = false;
     }
   };
-  page(root, place ? { href: `#/place/${place.id}`, text: `Back to ${place.name}` } : { href: '#/list', text: 'Back to list' }, 'Sign in', h('p', { class: 'meta' }, 'For Sarah and Choco, to add and change reviews.'), form);
+  page(root, back, 'Sign in', h('p', { class: 'meta' }, 'For Sarah and Choco, to add and change reviews.'), form);
 }
 
 /** "4,5" and "4.5" both work. Returns undefined when empty and NaN when it makes no sense. */
@@ -68,112 +66,187 @@ export function readScore(text) {
   return n >= 1 && n <= 5 ? n : NaN;
 }
 
-export async function renderReview(root, place, onSaved) {
-  const back = { href: `#/place/${place.id}`, text: `Back to ${place.name}` };
+export function readMoney(text) {
+  const t = text.trim().replace(/^chf\s*/i, '').replace(',', '.');
+  if (!t) return undefined;
+  return /^\d{1,3}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
+}
+
+// ---------- One form for restaurants and orders ----------
+
+const READ = { score: readScore, money: readMoney };
+const isNumber = (field) => field.kind in READ;
+const asTyped = (field, value) => String(value ?? '');
+
+/** What differs from Notion. Emptied numbers and choices are left as they were. Invalid numbers come back as NaN. */
+export function changes(fields, now, values) {
+  const out = {};
+  for (const f of fields) {
+    if (f.only && !f.only(values)) continue;
+    if (isNumber(f)) {
+      const n = READ[f.kind](values[f.key]);
+      if (n !== undefined && (n !== now[f.key] || f.confirm)) out[f.key] = n;
+    } else if (f.kind === 'choice') {
+      if (values[f.key] && values[f.key] !== now[f.key]) out[f.key] = values[f.key];
+    } else if (values[f.key].trim() !== (now[f.key] ?? '').trim()) out[f.key] = values[f.key].trim();
+  }
+  return out;
+}
+
+const show = (field, v) => (v === '' ? 'Removed' : field.kind === 'score' ? v.toFixed(1) : field.kind === 'money' ? `CHF ${v.toFixed(2)}` : v);
+
+/**
+ * form: { key, back, title, about, fields, now, send(changes), saved(result) }
+ * fields: { key, label, kind: score|money|line|text|choice, half, hint, placeholder, options, suggest, required, only(values), confirm }
+ */
+async function renderForm(root, { key, back, title, about, load, fieldsFor, send, saved }) {
   const here = location.hash;
   const stillHere = () => location.hash === here;
   const refuse = (err, node) => {
     if (err.status !== 401) { node.textContent = err.message; return; }
-    signOut();
-    location.hash = '#/signin';
+    // The code is no longer valid. Ask for it here and continue with the same draft.
+    code.forget();
+    dispatchEvent(new Event('hashchange'));
   };
 
-  page(root, back, 'Your review', h('p', { class: 'meta', role: 'status' }, 'Getting the latest version'));
-  let now;
-  try { now = await api(`/places/${place.id}`); } catch (err) {
+  let now = {};
+  if (load) {
+    page(root, back, title, h('p', { class: 'meta', role: 'status' }, 'Getting the latest version'));
+    try { now = await api(load); } catch (err) {
+      if (!stillHere()) return;
+      const error = h('p', { class: 'error', role: 'alert' });
+      page(root, back, title, error);
+      refuse(err, error);
+      return;
+    }
     if (!stillHere()) return;
-    const error = h('p', { class: 'error', role: 'alert' });
-    page(root, back, 'Your review', error);
-    refuse(err, error);
-    return;
   }
-  if (!stillHere()) return;
 
-  // A score Claude proposed is never filled in, so nobody confirms it by accident.
-  const draft = drafts.get(place.id) ?? {
-    sarah: now.sarahProposed ? '' : String(now.sarah ?? ''), choco: String(now.choco ?? ''), pros: now.pros, cons: now.cons, wouldReturn: now.wouldReturn,
-  };
-  drafts.set(place.id, draft);
+  const fields = fieldsFor(now);
+  const base = Object.fromEntries(fields.map((f) => [f.key, f.confirm ? '' : asTyped(f, now[f.key] ?? f.initial)]));
+  const values = mergeDraft(drafts.get(key), base);
+  const remember = () => drafts.set(key, { base, values });
 
-  function showForm(message = '') {
-    const error = h('p', { class: 'error', role: 'alert' }, message);
-    const score = (key, label, hint) => [h('label', { for: key }, label),
-      h('input', { id: key, inputmode: 'decimal', autocomplete: 'off', placeholder: '1 to 5', value: draft[key], 'aria-describedby': hint ? `${key}-hint` : null, oninput: (e) => { draft[key] = e.target.value; } }),
-      hint && h('p', { class: 'small', id: `${key}-hint` }, hint)];
-    const text = (key, label, placeholder) => {
-      const area = h('textarea', { id: key, rows: '3', maxlength: '1000', placeholder, oninput: (e) => { draft[key] = e.target.value; } });
-      area.value = draft[key];
-      return [h('label', { for: key }, label), area];
-    };
-    const form = h('form', { class: 'form', novalidate: true },
-      h('div', { class: 'pair' },
-        h('div', {}, score('sarah', 'Sarah', now.sarahProposed && `Claude proposed ${now.sarah}`)),
-        h('div', {}, score('choco', 'Choco'))),
-      text('pros', 'Good', 'Really nice, great noodles'),
-      text('cons', 'Less good', 'Long wait on Fridays'),
-      h('fieldset', {}, h('legend', {}, 'Would you go back?'),
-        h('div', { class: 'choices' }, ['Yes', 'Maybe', 'No'].map((v) => h('label', { class: 'choice' },
-          h('input', { type: 'radio', name: 'return', value: v, checked: draft.wouldReturn === v, onchange: () => { draft.wouldReturn = v; } }), h('span', {}, v))))),
-      error, h('button', { class: 'button', type: 'submit' }, 'Preview'));
+  function control(f, refresh) {
+    const set = (v) => { values[f.key] = v; remember(); refresh(); };
+    const shared = { id: f.key, placeholder: f.placeholder, autocomplete: 'off', 'aria-describedby': f.hint ? `${f.key}-hint` : null, oninput: (e) => set(e.target.value) };
+    if (f.kind === 'choice') {
+      return h('fieldset', {}, h('legend', {}, f.label), h('div', { class: 'choices' }, f.options.map((v) => h('label', { class: 'choice' },
+        h('input', { type: 'radio', name: f.key, value: v, checked: values[f.key] === v, onchange: () => set(v) }), h('span', {}, v)))));
+    }
+    const input = f.kind === 'text'
+      ? h('textarea', { ...shared, rows: '3', maxlength: '1000' })
+      : h('input', { ...shared, inputmode: isNumber(f) ? 'decimal' : null, maxlength: '100', list: f.suggest ? `${f.key}-list` : null });
+    input.value = values[f.key];
+    return [h('label', { for: f.key }, f.label), input,
+      f.suggest && h('datalist', { id: `${f.key}-list` }, f.suggest.map((value) => h('option', { value }))),
+      f.hint && h('p', { class: 'small', id: `${f.key}-hint` }, f.hint)];
+  }
+
+  function showForm() {
+    const error = h('p', { class: 'error', role: 'alert' });
+    const boxes = [];
+    const refresh = () => boxes.forEach(({ f, box }) => { box.hidden = Boolean(f.only && !f.only(values)); });
+    for (const f of fields) boxes.push({ f, box: h('div', { class: f.half ? 'field half' : 'field' }, control(f, refresh)) });
+    refresh();
+    const form = h('form', { class: 'form', novalidate: true }, boxes.map((b) => b.box), error, h('button', { class: 'button', type: 'submit' }, 'Preview'));
     form.onsubmit = (e) => {
       e.preventDefault();
-      const changes = changed();
-      if (Number.isNaN(changes.sarah) || Number.isNaN(changes.choco)) { error.textContent = 'Scores go from 1 to 5, for example 4.5.'; return; }
-      if (!Object.keys(changes).length) { error.textContent = 'Nothing has changed yet.'; return; }
-      showPreview(changes);
+      const found = changes(fields, now, values);
+      const visible = fields.filter((f) => !f.only || f.only(values));
+      const empty = visible.find((f) => f.required && !values[f.key].trim());
+      const wrong = visible.find((f) => Number.isNaN(found[f.key]));
+      const problem = empty ? `Please fill in “${empty.label}”.`
+        : wrong ? (wrong.kind === 'score' ? 'Scores go from 1 to 5, for example 4.5.' : `“${wrong.label}” needs a price, for example 12.50.`)
+          : !Object.keys(found).length && 'Nothing has changed yet.';
+      if (problem) { error.textContent = problem; document.getElementById((empty ?? wrong)?.key)?.focus(); return; }
+      showPreview(found);
     };
-    page(root, back, 'Your review', h('p', { class: 'meta' }, place.name), form);
+    page(root, back, title, about && h('p', { class: 'meta' }, about), form);
   }
 
-  /** Only what differs from Notion is sent. An emptied score is left as it was. */
-  function changed() {
-    const out = {};
-    for (const key of ['sarah', 'choco']) {
-      const n = readScore(draft[key]);
-      const confirms = key === 'sarah' && now.sarahProposed;
-      if (n !== undefined && (n !== now[key] || confirms)) out[key] = n;
-    }
-    for (const key of ['pros', 'cons']) if (draft[key].trim() !== now[key].trim()) out[key] = draft[key].trim();
-    if (draft.wouldReturn && draft.wouldReturn !== now.wouldReturn) out.wouldReturn = draft.wouldReturn;
-    return out;
-  }
-
-  function showPreview(changes) {
+  function showPreview(found) {
     const error = h('p', { class: 'error', role: 'alert' });
-    const label = { sarah: 'Sarah', choco: 'Choco', pros: 'Good', cons: 'Less good', wouldReturn: 'Would go back' };
-    const hidden = ['pros', 'cons'].filter((k) => hintsAtHome(changes[k]));
-    const save = h('button', { class: 'button', type: 'button' }, 'Save');
-    const edit = h('button', { class: 'button second', type: 'button', onclick: () => showForm() }, 'Keep editing');
-    save.onclick = async () => {
-      save.disabled = edit.disabled = true;
-      save.textContent = 'Saving';
+    const shown = fields.filter((f) => f.key in found);
+    const hidden = shown.filter((f) => typeof found[f.key] === 'string' && hintsAtHome(found[f.key]));
+    const button = h('button', { class: 'button', type: 'button' }, 'Save');
+    const edit = h('button', { class: 'button second', type: 'button', onclick: showForm }, 'Keep editing');
+    button.onclick = async () => {
+      button.disabled = edit.disabled = true;
+      button.textContent = 'Saving';
       try {
-        const result = await api(`/places/${place.id}`, { ...changes, edited: now.edited });
-        drafts.delete(place.id);
-        onSaved(place.id, result.place);
-        if (stillHere()) showSaved(result.publishing);
+        const result = await send({ ...found, ...(load && { edited: now.edited }) });
+        drafts.drop(key);
+        const next = saved(result);
+        if (stillHere()) showSaved(result.publishing, next);
       } catch (err) {
         if (!stillHere()) return;
-        save.disabled = edit.disabled = false;
-        save.textContent = 'Save';
+        button.disabled = edit.disabled = false;
+        button.textContent = 'Save';
         refuse(err, error);
       }
     };
     page(root, back, 'Preview',
-      h('p', { class: 'meta' }, `Anyone with the link can read this about ${place.name}.`),
-      h('dl', { class: 'preview' }, Object.entries(changes).map(([k, v]) => h('div', {}, h('dt', {}, label[k]), h('dd', {}, v === '' ? 'Removed' : typeof v === 'number' ? v.toFixed(1) : v)))),
-      hidden.length > 0 && h('p', { class: 'warning' }, `“${hidden.map((k) => label[k]).join('” and “')}” may hint at where you live. It will be saved in Notion, but left off the map.`),
-      error, h('div', { class: 'buttons' }, save, edit));
+      h('p', { class: 'meta' }, 'Anyone with the link can read this.'),
+      h('dl', { class: 'preview' }, shown.map((f) => h('div', {}, h('dt', {}, f.label), h('dd', {}, show(f, found[f.key]))))),
+      hidden.length > 0 && h('p', { class: 'warning' }, `“${hidden.map((f) => f.label).join('” and “')}” may hint at where you live. It will be saved in Notion, but left off the site.`),
+      error, h('div', { class: 'buttons' }, button, edit));
   }
 
-  function showSaved(publishing) {
+  function showSaved(publishing, links) {
     page(root, back, 'Saved',
-      h('p', {}, 'Your review is in Notion.'),
-      h('p', { class: 'meta' }, publishing ? 'Everyone else sees it on the map in a few minutes.' : 'Everyone else sees it after the next daily update.'),
-      h('div', { class: 'buttons' },
-        h('a', { class: 'button', href: '#/list' }, 'Back to list'),
-        h('a', { class: 'button second', href: back.href }, `See ${place.name}`)));
+      h('p', {}, 'It is in Notion, and you already see it here.'),
+      publishing
+        ? h('p', { class: 'meta' }, 'Everyone else sees it in about a minute.')
+        : h('p', { class: 'warning' }, 'The public site did not update by itself. Your review is safe, but the GitHub key may have expired. Please tell Sarah.'),
+      h('div', { class: 'buttons' }, links.map(([text, href], i) => h('a', { class: i ? 'button second' : 'button', href }, text))));
   }
 
   showForm();
+}
+
+const scores = (sarahHint) => [
+  { key: 'sarah', label: 'Sarah', kind: 'score', half: true, placeholder: '1 to 5', hint: sarahHint, confirm: Boolean(sarahHint) },
+  { key: 'choco', label: 'Choco', kind: 'score', half: true, placeholder: '1 to 5' },
+];
+
+export function renderReview(root, place, onSaved) {
+  const back = { href: `#/place/${place.id}`, text: `Back to ${place.name}` };
+  return renderForm(root, {
+    key: `place/${place.id}`, back, title: 'Your review', about: place.name, load: `/places/${place.id}`,
+    fieldsFor: (now) => [
+      // A score Claude proposed is never filled in, so nobody confirms it by accident.
+      ...scores(now.sarahProposed && `Claude proposed ${now.sarah}`),
+      { key: 'pros', label: 'Good', kind: 'text', placeholder: 'Really nice, great noodles' },
+      { key: 'cons', label: 'Less good', kind: 'text', placeholder: 'Long wait on Fridays' },
+      { key: 'wouldReturn', label: 'Would you go back?', kind: 'choice', options: ['Yes', 'Maybe', 'No'] },
+    ],
+    send: (body) => api(`/places/${place.id}`, body),
+    saved: ({ place: data }) => { onSaved('place', place.id, data); return [['Back to list', '#/list'], [`See ${place.name}`, back.href]]; },
+  });
+}
+
+/** Adds an order, or changes one. shops: names to suggest for "Where from". */
+export function renderOrderForm(root, order, { type, shops }, onSaved) {
+  const back = order ? { href: `#/order/${order.id}`, text: `Back to ${order.name}` } : { href: '#/orders', text: 'Back to orders' };
+  const isBag = (values) => values.type === 'Too Good To Go';
+  return renderForm(root, {
+    key: order ? `order/${order.id}` : 'order/new', back, title: order ? 'Edit order' : 'Add an order', load: order && `/orders/${order.id}`,
+    fieldsFor: () => [
+      { key: 'type', label: 'What kind?', kind: 'choice', options: ['Uber Eats', 'Too Good To Go'], required: true, initial: type },
+      { key: 'name', label: 'What was it?', kind: 'line', required: true, placeholder: 'Steak kebab, or bread bag' },
+      { key: 'from', label: 'Where from?', kind: 'line', required: true, placeholder: 'Restaurant or shop', suggest: shops },
+      ...scores(),
+      { key: 'chf', label: 'You paid (CHF)', kind: 'money', half: true, placeholder: '12.50' },
+      { key: 'worth', label: 'Worth (CHF)', kind: 'money', half: true, placeholder: '25', only: isBag },
+      { key: 'pros', label: 'Good', kind: 'text', placeholder: 'Still hot, big portion' },
+      { key: 'cons', label: 'Less good', kind: 'text', placeholder: 'Fries went soft' },
+      { key: 'again', label: 'Would you order it again?', kind: 'choice', options: ['Yes', 'Maybe', 'No'] },
+    ],
+    send: (body) => api(order ? `/orders/${order.id}` : '/orders', body),
+    saved: ({ order: data }) => {
+      onSaved('order', data.id, data);
+      return [['Back to orders', '#/orders'], [`See ${data.name}`, `#/order/${data.id}`], ...(order ? [] : [['Add another', '#/order-new/again']])];
+    },
+  });
 }

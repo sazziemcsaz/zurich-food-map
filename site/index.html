@@ -19,8 +19,9 @@
   <header class="top">
     <h1 id="title">Zürich</h1>
     <button id="locate" class="chip" type="button">Near me</button>
+    <a id="add" class="chip" href="#/order-new" hidden>Add</a>
   </header>
-  <div id="filters" class="filters" role="group" aria-label="Filter by food"></div>
+  <div id="filters" class="filters" role="group" aria-label="Filter"></div>
   <p id="status" class="status" role="status"></p>
   <div class="panes">
     <div id="map" class="map"><p class="map-message">Loading map</p></div>
@@ -33,6 +34,7 @@
   <nav class="tabs" aria-label="View">
     <a id="tab-map" href="#/map">Map</a>
     <a id="tab-list" href="#/list">List</a>
+    <a id="tab-orders" href="#/orders">Orders</a>
   </nav>
 </div>
 <div id="place" class="view" hidden></div>

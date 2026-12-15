@@ -26,6 +26,7 @@ h1:focus { outline: none; }
 .chip { flex: none; height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 2px; background: transparent; color: var(--cream); }
 .chip[aria-pressed="true"] { background: var(--pink); border-color: var(--pink); color: var(--bg); }
 .chip:disabled { opacity: .6; }
+a.chip { display: inline-flex; align-items: center; text-decoration: none; }
 .status { padding: 0 var(--pad) 12px; color: var(--muted); }
 .status:empty { display: none; }
 .panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -44,8 +45,10 @@ h1:focus { outline: none; }
 .price .small { display: block; font-weight: 400; }
 .what { min-width: 0; }
 .what .meta { display: flex; align-items: baseline; gap: 8px; }
-.what .proposed, .given { flex: none; color: var(--cream); font-weight: 600; }
-.order-line { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.badge { flex: none; min-width: 34px; padding: 1px 5px; border: 1px solid transparent; border-radius: 2px; background: var(--pink); color: var(--bg); font-weight: 800; text-align: center; }
+.badge.proposed { border: 1px dashed currentColor; background: none; color: var(--cream); font-weight: 600; }
+.empty { padding: 28px 0; }
+.detail { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Solid = given by us. Dashed = proposed by Claude. Used on pins, in the list and on the card. */
@@ -98,20 +101,20 @@ h1:focus { outline: none; }
 
 /* Reviews */
 .card-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.card-nav .chip { display: inline-flex; align-items: center; text-decoration: none; }
 .link { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 12px; padding: 0; border: 0; background: none; color: var(--cream); text-decoration: underline; }
-.form { display: grid; gap: 8px; margin-top: 12px; }
+.form { display: grid; margin-top: 12px; }
+.form { grid-template-columns: 1fr 1fr; gap: 14px 12px; align-items: start; }
+.form > * { grid-column: 1 / -1; min-width: 0; }
+.form > .half { grid-column: span 1; }
+.field { display: grid; gap: 6px; }
 .form label, .form legend { font-weight: 600; padding: 0; }
 .form input:not([type="radio"]), .form textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 2px; background: var(--panel); color: var(--cream);
   font: 16px/1.4 var(--sans); } /* 16px stops iPhones zooming in on the field */
 .form textarea { resize: vertical; }
 .form ::placeholder { color: var(--muted); opacity: .75; }
-.form > label:not(:first-of-type), .form > .button { margin-top: 10px; }
-.form fieldset { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
+.form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .form .button, .buttons .button { border: 0; font: 800 15px/1 var(--sans); width: 100%; }
 .button:disabled { opacity: .6; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-.pair > div { display: grid; gap: 6px; }
 .choices { display: flex; gap: 8px; margin-top: 8px; }
 .choice { flex: 1; position: relative; }
 .choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -128,11 +131,16 @@ h1:focus { outline: none; }
 .buttons { display: grid; gap: 8px; margin-top: 16px; }
 
 /* Phone: the tab decides between map with list, and list only. Wide screens: both side by side. */
-#browse[data-view="list"] .map { display: none; }
+#browse[data-view="list"] .map, #browse[data-view="orders"] .map { display: none; }
 @media (min-width: 900px) {
   #browse { max-width: none; }
   #browse .panes, #browse[data-view="list"] .panes { flex-direction: row; }
   #browse[data-view] .map { display: block; flex: 1; }
   #browse .scroll { flex: 0 0 420px; }
-  .tabs { display: none; }
+  /* The list is always beside the map here, so two tabs are enough. */
+  #tab-list { display: none; }
+  .tabs { width: 420px; align-self: flex-end; }
+  #browse[data-view="list"] #tab-map { border-color: var(--pink); color: var(--cream); }
+  #browse[data-view="orders"] .map { display: none; }
+  #browse[data-view="orders"] .scroll { flex: 0 1 640px; }
 }

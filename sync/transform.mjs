@@ -26,13 +26,14 @@ const REQUIRED = {
     'Price source', 'Price checked', 'Price note', 'Pros', 'Cons', 'Would return', 'Google place ID', 'Google Maps', 'Uber Eats'],
   visits: ['Place', 'Food', 'Service', 'Ambience', 'Getting a table', 'Price value', 'Photos'],
   dishes: ['Name', 'Place', 'Verdict', 'Price CHF', 'Notes'],
+  orders: ['Name', 'Type', 'From', 'Place', 'Sarah score', 'Choco score', 'Price CHF', 'Worth CHF', 'Pros', 'Cons', 'Order again'],
 };
 
 /** A renamed Notion column should stop the sync, not quietly empty the site. */
 export function checkColumns(raw) {
   if (!raw.places.length) throw new Error('Notion returned no places. Is the integration connected to Places?');
   for (const [db, names] of Object.entries(REQUIRED)) {
-    const first = raw[db][0];
+    const first = raw[db]?.[0];
     if (!first) continue;
     const missing = names.filter((n) => !(n in first.properties));
     if (missing.length) throw new Error(`Columns missing in ${db}: ${missing.join(', ')}`);
@@ -150,3 +151,49 @@ export function transform(raw, warn = () => {}) {
 }
 
 const rank = (d) => ({ Order: 0, Skip: 2 })[d.verdict] ?? 1;
+
+export const ORDER_TYPES = ['Uber Eats', 'Too Good To Go'];
+
+/** A short public id that does not reveal the Notion id. */
+export function publicId(notionId) {
+  let a = 0xdeadbeef; let b = 0x41c6ce57;
+  for (const c of notionId.replaceAll('-', '')) {
+    a = Math.imul(a ^ c.charCodeAt(0), 2654435761);
+    b = Math.imul(b ^ c.charCodeAt(0), 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `o${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}`;
+}
+
+/** Uber Eats orders and Too Good To Go bags. Their scores never mix with the score of the restaurant itself. */
+export function transformOrders(raw, warn = () => {}) {
+  const placeIds = new Map(withIds(raw.places).map(({ id, page }) => [page.id, id]));
+  return (raw.orders ?? []).flatMap((page) => {
+    const name = prop(page, 'Name');
+    const type = prop(page, 'Type');
+    if (!name || !ORDER_TYPES.includes(type)) {
+      warn('Order left out, it needs a name and a type', name ?? 'without a name');
+      return [];
+    }
+    const text = (field) => {
+      const value = prop(page, field);
+      if (!hintsAtHome(value)) return value;
+      warn('Text withheld, it may hint at your home', `${name}: ${field}: "${value}"`);
+      return null;
+    };
+    const title = text('Name');
+    if (!title) return [];
+    const sarah = prop(page, 'Sarah score');
+    const choco = prop(page, 'Choco score');
+    const ours = round1(mean([sarah, choco]));
+    return [{
+      id: publicId(page.id), name: title, type, from: text('From'),
+      placeId: placeIds.get(prop(page, 'Place')?.[0]) ?? null,
+      score: ours === null ? null : { ours, sarah, choco, proposed: false },
+      chf: prop(page, 'Price CHF'),
+      worth: type === 'Too Good To Go' ? prop(page, 'Worth CHF') : null,
+      pros: text('Pros'), cons: text('Cons'), again: prop(page, 'Order again'),
+    }];
+  });
+}

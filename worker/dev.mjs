@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import worker, { sha256 } from './index.mjs';
 import { fakeNotion } from '../test/helpers.mjs';
 
-const { places } = JSON.parse(await readFile(new URL('../local/snapshot.json', import.meta.url), 'utf8'));
-globalThis.fetch = fakeNotion(places).fetch;
+const { places, orders = [] } = JSON.parse(await readFile(new URL('../local/snapshot.json', import.meta.url), 'utf8'));
+globalThis.fetch = fakeNotion(places, orders).fetch;
 const env = {
   ALLOWED_ORIGINS: 'http://localhost:8000', NOTION_WRITE_TOKEN: 'fake',
   CODE_HASH_SARAH: await sha256('local-test-code-sarah'), CODE_HASH_CHOCO: await sha256('local-test-code-choco'),

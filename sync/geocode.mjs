@@ -24,12 +24,25 @@ export function pickExact(address, results) {
   return hit ? { lat: +hit.attrs.lat.toFixed(5), lng: +hit.attrs.lon.toFixed(5) } : null;
 }
 
-export async function geocode(address) {
+export async function geocode(address, pause = 2000) {
   if (!address) return null;
   const known = landmark(address);
   if (known) return known;
   const q = new URLSearchParams({ searchText: address, type: 'locations', origins: 'address', sr: '4326', limit: '10' });
-  const res = await fetch(`${API}?${q}`, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`Address search answered ${res.status}`);
-  return pickExact(address, (await res.json()).results ?? []);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(`${API}?${q}`, { signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(`Address search answered ${res.status}`);
+      return pickExact(address, (await res.json()).results ?? []);
+    } catch (e) {
+      if (attempt === 3) throw e;
+      await new Promise((r) => setTimeout(r, attempt * pause));
+    }
+  }
+}
+
+/** Where the site showed this place last time, if its address is still the same. */
+export function lastSpot(place, published) {
+  const old = published.find((p) => p.id === place.id && p.address === place.address && p.lat != null);
+  return old ? { lat: old.lat, lng: old.lng } : null;
 }

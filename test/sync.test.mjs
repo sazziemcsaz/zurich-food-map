@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { row } from './helpers.mjs';
-import { checkColumns, dishName, mapsUrl, transform } from '../sync/transform.mjs';
-import { landmark, pickExact } from '../sync/geocode.mjs';
+import { checkColumns, dishName, mapsUrl, publicId, transform, transformOrders } from '../sync/transform.mjs';
+import { geocode, landmark, lastSpot, pickExact } from '../sync/geocode.mjs';
 import { compress } from '../sync/photos.mjs';
 
 const raw = (place = {}, more = {}) => ({
@@ -94,4 +94,27 @@ test('photos lose GPS and all other metadata, and are shrunk', async () => {
   assert.equal(width, 1280);
   assert.equal(meta.format, 'webp');
   for (const k of ['exif', 'xmp', 'iptc', 'icc']) assert.equal(meta[k], undefined);
+});
+
+test('orders: private notes, Notion ids and hints at home stay out', () => {
+  const orders = [
+    row('orders', 'order-id', { Name: 'Bread bag', Type: 'Too Good To Go', From: 'Bakery', 'Sarah score': 4, 'Choco score': 3, 'Price CHF': 6, 'Worth CHF': 18, Pros: 'Right around the corner', 'Private notes': 'SECRET' }),
+    row('orders', 'o2', { Name: 'No type' }),
+  ];
+  const out = transformOrders(raw({}, { orders }));
+  assert.equal(out.length, 1);
+  assert.deepEqual([out[0].score.ours, out[0].worth, out[0].pros, out[0].placeId], [3.5, 18, null, null]);
+  assert.doesNotMatch(JSON.stringify(out), /SECRET|order-id/);
+  assert.notEqual(publicId('436dba34-43a6-8181-9439-000bedd8a100'), publicId('436dba34-43a6-8181-9439-000bedd8a101'));
+});
+
+test('the address service gets three tries, then the last pin is used', async () => {
+  const real = globalThis.fetch;
+  let tries = 0;
+  globalThis.fetch = async () => { tries += 1; throw new Error('down'); };
+  try { await assert.rejects(geocode('Teststrasse 1, 8004 Zürich', 1)); } finally { globalThis.fetch = real; }
+  assert.equal(tries, 3);
+  const old = [{ id: 'a', address: 'x 1', lat: 1, lng: 2 }];
+  assert.deepEqual(lastSpot({ id: 'a', address: 'x 1' }, old), { lat: 1, lng: 2 });
+  assert.equal(lastSpot({ id: 'a', address: 'moved 2' }, old), null);
 });

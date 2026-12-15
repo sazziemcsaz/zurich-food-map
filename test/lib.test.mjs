@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.window ??= {}; // review.js reads its settings from the page
-const { readScore } = await import('../site/review.js');
-import { arrange, byPriority, chf, chooseSides, labelBox, shortName, visibleLabels, walk, walkText, whatToOrder, worldPixel } from '../site/lib.js';
+const { changes, readMoney, readScore } = await import('../site/review.js');
+const { mergeDraft, withRecent } = await import('../site/store.js');
+import { arrange, arrangeOrders, byPriority, chf, chooseSides, labelBox, shortName, visibleLabels, walk, walkText, whatToOrder, worldPixel } from '../site/lib.js';
 
 const here = { lat: 47.37, lng: 8.53 };
 const at = (name, north, score, categories = ['Ramen']) => ({ name, categories, lat: north === null ? null : 47.37 + north, lng: 8.53, score: score && { ours: score } });
@@ -71,4 +72,38 @@ test('the list names only the dishes marked Order', () => {
   const dishes = [{ name: 'Chicken', verdict: 'Order' }, { name: 'Steak', verdict: 'Skip' }, { name: 'Ayran', verdict: null }, { name: 'Falafel', verdict: 'Order' }];
   assert.equal(whatToOrder({ dishes }), 'Chicken, Falafel');
   assert.equal(whatToOrder({ dishes: [] }), '');
+});
+
+test('prices can be typed in different ways', () => {
+  assert.deepEqual(['12,50', 'CHF 8', '22.4', ''].map(readMoney), [12.5, 8, 22.4, undefined]);
+  assert.ok(['abc', '-3', '1.234', '5000'].every((t) => Number.isNaN(readMoney(t))));
+});
+
+test('only real changes are sent, and a proposed score has to be confirmed', () => {
+  const fields = [{ key: 'sarah', kind: 'score', confirm: true }, { key: 'choco', kind: 'score' }, { key: 'pros', kind: 'text' },
+    { key: 'worth', kind: 'money', only: (v) => v.type === 'Too Good To Go' }];
+  const now = { sarah: 4.5, choco: 4, pros: 'Nice' };
+  assert.deepEqual(changes(fields, now, { sarah: '', choco: '4', pros: 'Nice ', worth: '9', type: 'Uber Eats' }), {});
+  assert.deepEqual(changes(fields, now, { sarah: '4,5', choco: '', pros: '', worth: '9', type: 'Too Good To Go' }), { sarah: 4.5, pros: '', worth: 9 });
+});
+
+test('an old draft keeps my words and takes over what somebody else changed', () => {
+  const draft = { base: { pros: 'Old', cons: 'Old' }, values: { pros: 'Mine', cons: 'Old' } };
+  assert.deepEqual(mergeDraft(draft, { pros: 'Old', cons: 'From Choco' }), { pros: 'Mine', cons: 'From Choco' });
+});
+
+test('a review from a moment ago stays visible until the public file has it', () => {
+  const t = Date.parse('2026-12-14T12:00:00Z');
+  const file = (time) => ({ updated: `2026-12-14T${time}:00Z`, places: [{ id: 'a', pros: 'old', name: 'A' }], orders: [] });
+  const saved = [{ kind: 'place', id: 'a', data: { pros: 'new' }, at: t }, { kind: 'order', id: 'o1', data: { id: 'o1' }, at: t }];
+  const before = withRecent(file('11:00'), saved, t + 5000);
+  assert.deepEqual([before.places[0], before.orders.length], [{ id: 'a', pros: 'new', name: 'A' }, 1]);
+  assert.equal(withRecent(file('12:01'), saved, t + 90_000).places[0].pros, 'old');
+  assert.equal(withRecent(file('11:00'), saved, t + 3_600_000).places[0].pros, 'old');
+});
+
+test('orders: one kind at a time, best first', () => {
+  const o = (name, type, ours) => ({ name, type, score: ours && { ours } });
+  const all = [o('a', 'Uber Eats', 3), o('b', 'Too Good To Go', 5), o('c', 'Uber Eats', 4), o('d', 'Uber Eats')];
+  assert.deepEqual(arrangeOrders(all, 'Uber Eats').map((x) => x.name), ['c', 'a', 'd']);
 });

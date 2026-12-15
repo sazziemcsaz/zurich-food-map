@@ -4,6 +4,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
+  "triggers": { "crons": ["*/10 * * * *"] },
   "observability": { "enabled": true },
   "vars": {
     "ALLOWED_ORIGINS": "https://sazziemcsaz.github.io",

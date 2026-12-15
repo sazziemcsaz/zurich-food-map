@@ -4,8 +4,8 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { readNotion } from './notion.mjs';
-import { checkColumns, transform } from './transform.mjs';
-import { geocode } from './geocode.mjs';
+import { checkColumns, transform, transformOrders } from './transform.mjs';
+import { geocode, lastSpot } from './geocode.mjs';
 import { savePhoto } from './photos.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,16 +22,34 @@ async function load() {
   return readNotion(process.env.NOTION_TOKEN);
 }
 
+let online;
+/** The places the site shows right now. Only read when it is needed. */
+async function published() {
+  online ??= process.env.SITE_URL
+    ? fetch(new URL('places.json', process.env.SITE_URL), { signal: AbortSignal.timeout(10_000) }).then((r) => r.json()).then((d) => d.places).catch(() => [])
+    : [];
+  return online;
+}
+
+const started = Date.now(); // before reading Notion, so the site knows which changes are in
 const raw = await load();
 checkColumns(raw);
 const rows = transform(raw, warn);
+const orders = transformOrders(raw, warn);
+const updated = new Date(started).toISOString();
 
 await rm(dist, { recursive: true, force: true });
 await cp(path.join(root, 'site'), dist, { recursive: true });
 await mkdir(path.join(dist, 'photos'), { recursive: true });
 
 for (const { place, files } of rows) {
-  const spot = await geocode(place.address);
+  let spot;
+  try { spot = await geocode(place.address); } catch (e) {
+    // The address service is down. Use the pin from last time, so a new review still gets published.
+    spot = lastSpot(place, await published());
+    if (!spot) throw e;
+    warn('Address service did not answer, so the last pin was kept', place.name);
+  }
   if (spot) Object.assign(place, spot);
   else warn('Address not found, so no pin (needs street, number and postcode)', `${place.name}: ${place.address}`);
   for (const url of files) {
@@ -41,12 +59,12 @@ for (const { place, files } of rows) {
 }
 
 const places = rows.map((r) => r.place);
-await writeFile(path.join(dist, 'places.json'), JSON.stringify({ updated: new Date().toISOString(), places }));
+await writeFile(path.join(dist, 'places.json'), JSON.stringify({ updated, places, orders }));
 // The browser key is public by design. Its website restriction and daily cap protect it.
 await writeFile(path.join(dist, 'config.js'),
   `window.FOOD_MAP = ${JSON.stringify({ mapsKey: process.env.GOOGLE_MAPS_KEY || null, reviewUrl: process.env.REVIEW_URL || null })};\n`);
 
-console.log(`Built ${places.length} places, ${places.filter((p) => p.lat).length} with a pin, ${places.reduce((n, p) => n + p.photos.length, 0)} photos.`);
+console.log(`Built ${places.length} places, ${orders.length} orders, ${places.filter((p) => p.lat).length} with a pin, ${places.reduce((n, p) => n + p.photos.length, 0)} photos.`);
 for (const [kind, details] of warnings) {
   console.log(`! ${kind}: ${details.length}`);
   // Logs of a public repository are public too, so details are only printed on your own computer.
