@@ -60,7 +60,7 @@ export function dishName(name, placeName) {
   return m && bare(placeName).includes(bare(m[2])) ? m[1] : name;
 }
 
-function safeUrl(value, hosts) {
+export function safeUrl(value, hosts) {
   if (!value) return null;
   try {
     const u = new URL(value);
@@ -145,7 +145,7 @@ export function transform(raw, warn = () => {}) {
         photos: [],
       },
       // Only files uploaded to Notion. Links to other sites are ignored.
-      files: visits.flatMap((v) => prop(v, 'Photos') ?? []).filter((f) => f.type === 'file').map((f) => f.file.url),
+      files: [...visits.flatMap((v) => prop(v, 'Photos') ?? []).filter((f) => f.type === 'file').map((f) => f.file.url), ...(raw.images?.[page.id] ?? [])],
     };
   });
 }
@@ -170,6 +170,7 @@ export function publicId(notionId) {
 export function transformOrders(raw, warn = () => {}) {
   const placeIds = new Map(withIds(raw.places).map(({ id, page }) => [page.id, id]));
   return (raw.orders ?? []).flatMap((page) => {
+    if (prop(page, 'Review status') === 'To review') return []; // imported from email, not reviewed yet
     const name = prop(page, 'Name');
     const type = prop(page, 'Type');
     if (!name || !ORDER_TYPES.includes(type)) {
@@ -194,6 +195,7 @@ export function transformOrders(raw, warn = () => {}) {
       chf: prop(page, 'Price CHF'),
       worth: type === 'Too Good To Go' ? prop(page, 'Worth CHF') : null,
       pros: text('Pros'), cons: text('Cons'), again: prop(page, 'Order again'),
+      photos: [], files: raw.images?.[page.id] ?? [],
     }];
   });
 }

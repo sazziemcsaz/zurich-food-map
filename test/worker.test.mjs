@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { checkOrder, checkReview, isDue, sha256, toNotion } from '../worker/index.mjs';
+import worker, { checkOrder, checkPlace, checkReview, isDue, sha256, toNotion } from '../worker/index.mjs';
 import { publicId, transform } from '../sync/transform.mjs';
 import { fakeNotion, row } from './helpers.mjs';
 
@@ -16,13 +16,13 @@ const places = () => [
   row('places', 'p2', { Name: 'Other', Address: 'x', Pros: 'Untouched' }),
 ];
 
-async function call(path, { code = SARAH, body, method = body ? 'POST' : 'GET', origin = ORIGIN, pages = places(), orders = [], options } = {}) {
+async function call(path, { code = SARAH, body, raw, type, method = body || raw ? 'POST' : 'GET', origin = ORIGIN, pages = places(), orders = [], options } = {}) {
   const real = globalThis.fetch;
   const api = fakeNotion(pages, orders, options);
   globalThis.fetch = api.fetch;
   try {
-    const headers = { Origin: origin, ...(code && { Authorization: `Bearer ${code}` }) };
-    const res = await worker.fetch(new Request(`https://review.test${path}`, { method, headers, body: body && JSON.stringify(body) }), env);
+    const headers = { Origin: origin, ...(code && { Authorization: `Bearer ${code}` }), ...(type && { 'Content-Type': type }) };
+    const res = await worker.fetch(new Request(`https://review.test${path}`, { method, headers, body: raw ?? (body && JSON.stringify(body)) }), env);
     return { status: res.status, json: await res.json(), cors: res.headers.get('Access-Control-Allow-Origin'), pages, orders, calls: api.calls };
   } finally { globalThis.fetch = real; }
 }
@@ -144,4 +144,42 @@ test('the timer publishes changes once, waits while somebody types, and runs dai
     try { await worker.scheduled({}, { ...env, GITHUB_TOKEN: 'fake', GITHUB_REPO: 'a/b' }); } finally { globalThis.fetch = real; }
     assert.equal(api.calls.filter((c) => c.path.endsWith('/dispatches')).length, starts);
   }
+});
+
+const newPlace = { name: 'Neu Bā', address: 'Teststrasse 5, 8004 Zürich', categories: ['Ramen', 'Momo'], status: 'Want to try', maps: 'https://maps.app.goo.gl/abc' };
+
+test('a new place is added once, with only safe links', async () => {
+  const r = await call('/places', { body: newPlace });
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.json.place.id, r.json.place.visited, r.json.place.categories], ['neu-ba', false, ['Ramen', 'Momo']]);
+  assert.equal((await call('/places', { body: { ...newPlace, name: 'testo ba' } })).status, 409);
+  for (const bad of [{ ...newPlace, maps: 'https://evil.test/x' }, { ...newPlace, uberEats: 'javascript:x' }, { ...newPlace, categories: [] }, { ...newPlace, address: '' }]) {
+    assert.throws(() => checkPlace(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test('photos go into the page in Notion, and only real photos are taken', async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const r = await call('/places/testo-ba/photos', { raw: jpeg, type: 'image/jpeg' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.calls.map((c) => `${c.method} ${c.path.split('?')[0]}`).slice(-3), ['POST file_uploads', 'POST file_uploads/upload-1/send', 'PATCH blocks/p1/children']);
+  assert.equal((await call('/places/testo-ba/photos', { raw: 'hello', type: 'text/html' })).status, 415);
+  assert.equal((await call('/places/testo-ba/photos', { raw: new Uint8Array(5 * 1024 * 1024), type: 'image/jpeg' })).status, 413);
+  assert.equal((await call('/places/testo-ba/photos', { raw: jpeg, type: 'image/jpeg', options: { mayInsert: false } })).status, 502);
+});
+
+test('orders from receipts wait in a private list until they are reviewed', async () => {
+  const orders = [row('orders', 'r1', { Type: 'Uber Eats', From: 'Pretty Patty', 'Price CHF': 34.63, Date: '2026-12-03', 'Review status': 'To review' })];
+  assert.deepEqual(transform({ places: [], visits: [], dishes: [] }).length, 0);
+  const { transformOrders } = await import('../sync/transform.mjs');
+  assert.equal(transformOrders({ places: [], orders }).length, 0, 'not public');
+  const list = (await call('/orders/to-review', { orders })).json.orders;
+  assert.deepEqual(list.map((o) => [o.from, o.chf, o.date]), [['Pretty Patty', 34.63, '2026-12-03']]);
+  const path = `/orders/${list[0].id}`;
+  const { edited } = (await call(path, { orders })).json;
+  assert.equal((await call(path, { orders, body: { edited, sarah: 4 } })).status, 400, 'needs a name first');
+  const r = await call(path, { orders, body: { edited, name: 'Double patty', sarah: 4 } });
+  assert.equal(r.json.order.name, 'Double patty');
+  assert.equal(transformOrders({ places: [], orders }).length, 1, 'public once reviewed');
+  assert.equal((await call('/orders/to-review', { code: '' })).status, 401);
 });

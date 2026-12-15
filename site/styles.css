@@ -48,6 +48,13 @@ a.chip { display: inline-flex; align-items: center; text-decoration: none; }
 .badge { flex: none; min-width: 34px; padding: 1px 5px; border: 1px solid transparent; border-radius: 2px; background: var(--pink); color: var(--bg); font-weight: 800; text-align: center; }
 .badge.proposed { border: 1px dashed currentColor; background: none; color: var(--cream); font-weight: 600; }
 .empty { padding: 28px 0; }
+.pending:not(:empty) { margin-bottom: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--edge); }
+.pending h2 { margin-top: 0; }
+.choices.wrap { flex-wrap: wrap; }
+.choices.wrap .choice { flex: 0 0 auto; }
+.choices.wrap .choice span { padding: 0 14px; }
+.form .label { font-weight: 600; }
+.form input[type="file"] { min-height: 0; padding: 10px; }
 .detail { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

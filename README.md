@@ -38,6 +38,10 @@ Phone  ->  worker/ (Cloudflare)  ->  Notion  ->  publish run  ->  map
 
 The site never holds a key that can change Notion. The review service in `worker/` does. It knows who is writing from a personal code. On places that already exist it can change both scores, good, less good, and would go back. It can also add and change rows in Orders (Uber Eats and Too Good To Go).
 
+Signed in, you can also add a new place (to try, or visited), add photos to any review, and review orders imported from receipts. Photos are made smaller in the browser, which drops the camera's location data, and the sync strips any that is left. They are stored as image blocks in the Notion page.
+
+Orders imported from receipts (the scheduled Claude task "Food map: orders from receipts") have the Review status "To review". They are only shown to people signed in, never on the public site, until somebody reviews them. The task copies restaurant, price, date and the Gmail thread ID only, never an address.
+
 Every 10 minutes the service checks whether something changed in Notion itself, and publishes it. It also publishes once a day in any case.
 
 1. **Notion:** create a second integration, "Resti Map reviews", with Read content, Update content and Insert content (for new orders). Connect it to the Zürich food map page only.

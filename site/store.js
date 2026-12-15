@@ -42,7 +42,7 @@ export function withRecent(data, saved, now = Date.now()) {
     const list = kind === 'order' ? orders : places;
     const i = list.findIndex((x) => x.id === id);
     if (i > -1) list[i] = { ...list[i], ...change };
-    else if (kind === 'order') list.push(change);
+    else list.push(change); // new since the public file was made
   }
   return { ...data, places, orders };
 }

@@ -1,22 +1,30 @@
 import { arrange, arrangeOrders, chf, walk, walkText, whatToOrder } from './lib.js';
 import { h } from './dom.js';
 import { createMap } from './map.js';
-import { canSignIn, isSignedIn, renderOrderForm, renderReview, renderSignIn, signOut } from './review.js';
+import { canSignIn, isSignedIn, ordersToReview, renderOrderForm, renderPlaceForm, renderReview, renderSignIn, signOut } from './review.js';
 import { recent, withRecent } from './store.js';
 
-const CATEGORIES = ['All', 'Ramen', 'Kebab', 'Pizza', 'Sushi'];
+const WANT = 'Want to try';
+// Kinds of food come from the data, most common first, so a new one shows up by itself.
+const categories = () => {
+  const count = new Map();
+  state.places.flatMap((p) => p.categories).forEach((c) => count.set(c, (count.get(c) ?? 0) + 1));
+  return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c);
+};
 const ORDER_TYPES = ['Uber Eats', 'Too Good To Go'];
 const $ = (id) => document.getElementById(id);
 
 // The location lives in this variable only. It is never saved, and never sent anywhere by this site.
-const state = { places: [], orders: [], updated: null, category: 'All', orderType: ORDER_TYPES[0], here: null, view: 'map', map: null, mapStarted: false, centreWanted: false };
+const state = { places: [], orders: [], pending: [], again: false, updated: null, category: 'All', orderType: ORDER_TYPES[0], here: null, view: 'map', map: null, mapStarted: false, centreWanted: false };
 
 const date = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // ---------- Map and list ----------
 
 function renderFilters() {
-  const [options, key, redraw] = state.view === 'orders' ? [ORDER_TYPES, 'orderType', renderOrders] : [CATEGORIES, 'category', renderPlaces];
+  const [options, key, redraw] = state.view === 'orders' ? [ORDER_TYPES, 'orderType', renderOrders] : [['All', WANT, ...categories()], 'category', renderPlaces];
+  const again = state.view === 'orders' && h('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.again),
+    onclick: (e) => { state.again = !state.again; e.target.setAttribute('aria-pressed', String(state.again)); renderOrders(); } }, 'Order again');
   $('filters').replaceChildren(...options.map((c) => {
     const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(c === state[key]) }, c);
     b.onclick = () => {
@@ -25,7 +33,7 @@ function renderFilters() {
       redraw();
     };
     return b;
-  }));
+  }), ...(again ? [again] : []));
 }
 
 // "~" marks a price from a delivery app or guide. Screen readers get the word instead.
@@ -57,21 +65,27 @@ const orderRow = (o) => row({
 });
 
 function renderOrders() {
-  const shown = arrangeOrders(state.orders, state.orderType);
+  const shown = arrangeOrders(state.orders, state.orderType).filter((o) => !state.again || o.again === 'Yes');
+  const waiting = state.pending.filter((o) => o.type === state.orderType);
+  $('pending').replaceChildren(...(waiting.length ? [h('h2', {}, `To review (${waiting.length})`), h('ul', { class: 'list' }, waiting.map((o) => row({
+    href: `#/order-edit/${o.id}`, name: o.from ?? 'Order', noScore: [o.date && date(o.date), 'Only you see this'].filter(Boolean).join('. '), price: o.chf !== null && chf(o.chf),
+  })))] : []));
   const bags = state.orderType === 'Too Good To Go';
   $('title').textContent = bags ? 'Bags we saved' : 'What we ordered';
   $('list').replaceChildren(...(shown.length ? shown.map(orderRow) : [h('li', { class: 'empty' },
     h('p', { class: 'name' }, bags ? 'No bags yet' : 'No orders yet'),
-    h('p', { class: 'meta' }, isSignedIn() ? 'Tap Add after your next one. It takes a minute.' : 'Our ratings will show up here.'))]));
+    h('p', { class: 'meta' }, state.again ? 'Nothing marked “order again” yet.' : isSignedIn() ? 'Tap Add after your next one. It takes a minute.' : 'Our ratings will show up here.'))]));
   $('legend').textContent = bags
     ? 'Worth is what the food in the bag normally costs. Bags differ every time, so a score is for that one bag.'
     : 'Scores are for the food as it arrived, so they can differ from eating there.';
 }
 
 function renderPlaces() {
-  const shown = arrange(state.places, state.category, state.here);
+  const shown = state.category === WANT
+    ? arrange(state.places, 'All', state.here).filter((p) => !p.visited)
+    : arrange(state.places, state.category, state.here);
   $('title').textContent = state.here ? (state.view === 'map' ? 'Near you' : 'Nearest first') : (state.view === 'map' ? 'Zürich' : 'Best first');
-  $('list').replaceChildren(...(shown.length ? shown.map(listRow) : [h('li', { class: 'meta' }, `No ${state.category.toLowerCase()} places yet.`)]));
+  $('list').replaceChildren(...(shown.length ? shown.map(listRow) : [h('li', { class: 'meta' }, `${state.category === WANT ? 'Nothing on the to-try list.' : `No ${state.category.toLowerCase()} places yet.`}`)]));
   $('legend').textContent = 'Price is the typical main. ~ means it comes from a delivery app or guide, not the restaurant. '
     + 'Pink scores are ours. Dashed ones were proposed by Claude.'
     + (state.here ? ' Walking times are estimates.' : ' Tap Near me to sort by walking time.');
@@ -128,6 +142,10 @@ function locate({ centre }) {
 
 const stat = (value, label, className) => h('div', {}, h('dt', {}, label), h('dd', {}, className ? h('span', { class: className }, value) : value));
 
+const gallery = (item) => item.photos?.length > 0 && h('div', { class: 'photos' }, item.photos.map((f, i) =>
+  h('a', { href: f.src, target: '_blank', rel: 'noopener' },
+    h('img', { src: f.src, width: f.width, height: f.height, loading: 'lazy', alt: `Photo ${i + 1} of ${item.name}` }))));
+
 const reviewLink = (href, text) => (isSignedIn() ? h('a', { class: 'chip', href }, text) : canSignIn && h('a', { class: 'back', href }, 'Sign in to review'));
 
 function renderPlace(p) {
@@ -137,9 +155,7 @@ function renderPlace(p) {
   const who = (name, n, proposed = false) => n != null && stat(n.toFixed(1), name, proposed ? 'proposed' : null);
   const dishMark = p.price?.unconfirmed ? '~' : '';
 
-  const photos = p.photos.length && h('div', { class: 'photos' }, p.photos.map((f, i) =>
-    h('a', { href: f.src, target: '_blank', rel: 'noopener' },
-      h('img', { src: f.src, width: f.width, height: f.height, loading: 'lazy', alt: `Photo ${i + 1} from ${p.name}` }))));
+  const photos = gallery(p);
 
   const scores = p.criteria.length && [h('h2', {}, 'Our scores'),
     p.criteria.map((c) => h('div', { class: 'row' }, h('span', {}, c.label), h('strong', {}, String(c.score))))];
@@ -196,8 +212,9 @@ function renderOrder(o) {
       h('dl', { class: 'stats' },
         o.chf !== null && stat(chf(o.chf), 'paid'), o.worth !== null && stat(chf(o.worth), 'worth'),
         o.score?.sarah != null && stat(o.score.sarah.toFixed(1), 'Sarah'), o.score?.choco != null && stat(o.score.choco.toFixed(1), 'Choco'))),
-    h('main', { class: 'card' }, opinion.length ? [h('h2', {}, 'Good and less good'), opinion] : h('p', { class: 'meta' }, 'No notes yet.')),
-    h('div', { class: 'actions', hidden: !place }, place && h('a', { class: 'button', href: `#/place/${place.id}` }, `See ${place.name}`)));
+    h('main', { class: 'card' }, gallery(o), opinion.length ? [h('h2', {}, 'Good and less good'), opinion] : h('p', { class: 'meta' }, 'No notes yet.')),
+    h('div', { class: 'actions', hidden: !place }, place && [h('a', { class: 'button', href: `#/place/${place.id}` }, `See ${place.name}`),
+      o.type === 'Uber Eats' && place.uberEatsUrl && h('a', { class: 'button second', href: place.uberEatsUrl, target: '_blank', rel: 'noopener' }, 'Order on Uber Eats')]));
   return title;
 }
 
@@ -206,7 +223,7 @@ function renderOrder(o) {
 function renderAccount() {
   if (!canSignIn) return;
   $('account').replaceChildren(isSignedIn()
-    ? h('button', { class: 'link', type: 'button', onclick: () => { signOut(); route(); } }, 'Sign out')
+    ? h('button', { class: 'link', type: 'button', onclick: () => { signOut(); state.pending = []; asked = 0; route(); } }, 'Sign out')
     : h('a', { class: 'link', href: '#/signin', hidden: state.view === 'orders' }, 'Sign in to add reviews')); // Orders has its own link at the top
 }
 
@@ -214,7 +231,7 @@ function renderAccount() {
 function onSaved(kind, id, change) {
   recent.add(kind, id, change);
   take({ places: state.places, orders: state.orders, updated: null });
-  if (kind === 'order') state.orderType = change.type;
+  if (kind === 'order') { state.orderType = change.type; state.pending = state.pending.filter((o) => o.id !== id); }
 }
 
 /** Uses a version of the public file, with what was saved here a moment ago on top. */
@@ -247,7 +264,8 @@ async function refresh() {
 
 const FORMS = {
   review: (id) => { const p = state.places.find((x) => x.id === id); return p && [() => renderReview($('place'), p, onSaved), { href: `#/place/${id}`, text: `Back to ${p.name}` }]; },
-  'order-edit': (id) => { const o = state.orders.find((x) => x.id === id); return o && [() => renderOrderForm($('place'), o, { shops: shops() }, onSaved), { href: `#/order/${id}`, text: `Back to ${o.name}` }]; },
+  'place-new': () => [() => renderPlaceForm($('place'), { categories: categories() }, onSaved), { href: '#/list', text: 'Back to list' }],
+  'order-edit': (id) => { const o = [...state.orders, ...state.pending].find((x) => x.id === id); return o && [() => renderOrderForm($('place'), o, { shops: shops() }, onSaved), { href: o.name ? `#/order/${id}` : '#/orders', text: o.name ? `Back to ${o.name}` : 'Back to orders' }]; },
   'order-new': () => [() => renderOrderForm($('place'), null, { type: state.orderType, shops: shops() }, onSaved), { href: '#/orders', text: 'Back to orders' }],
   signin: () => [() => { location.hash = '#/list'; }, { href: '#/list', text: 'Back to list' }],
 };
@@ -283,12 +301,27 @@ function route() {
     else $(`tab-${v}`).removeAttribute('aria-current');
   }
   $('locate').hidden = state.view === 'orders';
-  $('add').hidden = state.view !== 'orders' || !canSignIn;
+  $('add').hidden = !isSignedIn() && state.view !== 'orders';
+  $('add').hidden ||= !canSignIn;
+  $('add').href = state.view === 'orders' ? '#/order-new' : '#/place-new';
   $('add').textContent = isSignedIn() ? 'Add' : 'Sign in to add';
+  if (state.view === 'orders' && isSignedIn()) loadPending();
+  else $('pending').replaceChildren();
   renderFilters();
   if (state.view === 'orders') renderOrders(); else renderPlaces();
   renderAccount();
   if ($('map').offsetParent !== null) startMap();
+}
+
+let asked = 0;
+/** Orders from receipts, fetched at most once a minute. */
+async function loadPending() {
+  if (Date.now() - asked < 60_000) return;
+  asked = Date.now();
+  const list = await ordersToReview().catch(() => null);
+  if (!list) return;
+  state.pending = list;
+  if (state.view === 'orders') renderOrders();
 }
 
 async function start() {

@@ -50,7 +50,12 @@ export async function notion(method, path, body, token, retry = true, attempt = 
 export async function readNotion(token) {
   const names = Object.keys(SOURCES);
   const rows = await Promise.all(names.map((name) => queryAll(SOURCES[name], token)));
-  return Object.fromEntries(names.map((name, i) => [name, rows[i]]));
+  const raw = Object.fromEntries(names.map((name, i) => [name, rows[i]]));
+  // Photos added on the site are image blocks in the page itself. Only these blocks are read, no other page text.
+  const pages = [...raw.places, ...raw.orders];
+  const found = await inTurns(pages, (page) => pageImages(page.id, token));
+  raw.images = Object.fromEntries(pages.map((page, i) => [page.id, found[i]]));
+  return raw;
 }
 
 /** When any row was last changed, as a number. Notion rounds this down to the minute. */
@@ -58,4 +63,30 @@ export async function lastEdit(token) {
   const body = JSON.stringify({ page_size: 1, sorts: [{ timestamp: 'last_edited_time', direction: 'descending' }] });
   const answers = await Promise.all(Object.values(SOURCES).map((id) => notion('POST', `data_sources/${id}/query`, body, token)));
   return Math.max(0, ...answers.flatMap((a) => a.results).map((page) => Date.parse(page.last_edited_time)));
+}
+
+/** Runs a few at a time, because Notion allows about three requests a second. */
+export async function inTurns(items, work, size = 3) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(...await Promise.all(items.slice(i, i + size).map(work)));
+  return out;
+}
+
+async function pageImages(id, token) {
+  const { results } = await notion('GET', `blocks/${id}/children?page_size=100`, undefined, token);
+  return results.filter((b) => b.type === 'image' && b.image.type === 'file').map((b) => b.image.file.url);
+}
+
+/** Uploads one photo to Notion and adds it at the end of a page. Notion keeps the file. */
+export async function addPhoto(pageId, bytes, contentType, token) {
+  const name = `photo.${contentType === 'image/webp' ? 'webp' : 'jpg'}`;
+  const upload = await notion('POST', 'file_uploads', JSON.stringify({ mode: 'single_part', filename: name, content_type: contentType }), token, false);
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: contentType }), name);
+  const res = await fetch(`https://api.notion.com/v1/file_uploads/${upload.id}/send`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Notion-Version': NOTION_VERSION }, body: form, signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw Object.assign(new Error(`Notion answered ${res.status} to the photo`), { notionStatus: res.status });
+  const block = { type: 'image', image: { type: 'file_upload', file_upload: { id: upload.id } } };
+  await notion('PATCH', `blocks/${pageId}/children`, JSON.stringify({ children: [block] }), token, false);
 }

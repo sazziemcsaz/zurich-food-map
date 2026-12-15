@@ -58,13 +58,21 @@ for (const { place, files } of rows) {
   }
 }
 
+for (const order of orders) {
+  for (const url of order.files) {
+    try { order.photos.push(await savePhoto(url, path.join(dist, 'photos'))); }
+    catch (e) { warn('Photo skipped', `${order.name}: ${e.message}`); }
+  }
+  delete order.files; // Notion's file links are temporary and not for the public
+}
+
 const places = rows.map((r) => r.place);
 await writeFile(path.join(dist, 'places.json'), JSON.stringify({ updated, places, orders }));
 // The browser key is public by design. Its website restriction and daily cap protect it.
 await writeFile(path.join(dist, 'config.js'),
   `window.FOOD_MAP = ${JSON.stringify({ mapsKey: process.env.GOOGLE_MAPS_KEY || null, reviewUrl: process.env.REVIEW_URL || null })};\n`);
 
-console.log(`Built ${places.length} places, ${orders.length} orders, ${places.filter((p) => p.lat).length} with a pin, ${places.reduce((n, p) => n + p.photos.length, 0)} photos.`);
+console.log(`Built ${places.length} places, ${orders.length} orders, ${places.filter((p) => p.lat).length} with a pin, ${[...places, ...orders].reduce((n, p) => n + p.photos.length, 0)} photos.`);
 for (const [kind, details] of warnings) {
   console.log(`! ${kind}: ${details.length}`);
   // Logs of a public repository are public too, so details are only printed on your own computer.
